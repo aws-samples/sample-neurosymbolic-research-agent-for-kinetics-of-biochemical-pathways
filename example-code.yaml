@@ -1,0 +1,70 @@
+Knock_out_analysis: |
+    Here is some example code that is using biomodels model MODEL1204280001
+    looking at the effects of knocking-out MKK.
+    
+    ```
+    from uuid import uuid4
+    from basico import *
+    import matplotlib.pyplot as plt
+    
+    # Load the Huang-Ferrell MAPK model directly from BioModels
+    model = load_biomodel("MODEL1204280001")
+    # Run Wild-Type (WT) simulation
+    wt_results = run_time_course(duration=100)
+    # Perform Virtual Knockout of MAPKK (MEK)
+    # We set its initial concentration to 0 and fix it so it can't be produced
+    set_species('MKK', initial_concentration=0, status='fixed')
+    # Run Knockout (KO) simulation
+    ko_results = run_time_course(duration=100)
+    
+    # Plot comparison of active ERK (MAPK-PP)
+    shared_cols = set(wt_results.columns) & set(ko_results.columns)
+    for col in sorted(shared_cols):
+        plt.plot(wt_results.index, wt_results[col], label='Wild Type')
+        plt.plot(ko_results.index, ko_results[col], label='MEK Knockout', linestyle='--')
+        plt.legend()
+        plt.title(f"{col} concentration with and without MEK knockout")
+        plt.savefig(f"plots/{str(uuid4())}.png")
+    ```
+scaled_sensitivity_analysis: |
+    Here is some example code:
+
+    ```
+    from basico import *
+    
+    # 1. Load the model from BioModels
+    load_biomodel('BIOMD0000000595')
+    
+    # 2. Run Scaled Sensitivity Analysis
+    # We define the 'effect' as species concentrations and the 'cause' as reaction parameters
+    results = get_scaled_sensitivities(
+        run_first=True, 
+        settings={
+            'subtask': 'Steady-State',
+            'effect': 'Non-Constant Concentration of Species',
+            'cause': 'All Parameter Values'
+        }
+    )
+    
+    # 3. View the sensitivity of Clb2 to its degradation constant (k_deg)
+    # A value of -0.8 would mean a 10% increase in degradation decreases Clb2 by 8%.
+    print(results.loc['[Clb2]', 'Values[k_deg_Clb2]'])
+    ```
+temporal_response_to_sudden_pulse: |
+  Here is some example code:
+  ```
+  from basico import *
+
+  # 1. Load or define the model
+  load_model('Escherichia_coli_Zinc_Homeostasis.cps')
+
+  # 2. Add an event for the pulse: At t=50, increase external Zinc
+  add_event('Zinc_Pulse', 'time > 50', [['extracellular_zinc', '1.0']])
+
+  # 3. Run the time course
+  # Duration should be long enough to see the induction and recovery
+  data = run_time_course(duration=300, intervals=100)
+
+  # 4. Plot ZntA response
+  data[['time', 'ZntA_expression']].plot(x='time')
+  ```

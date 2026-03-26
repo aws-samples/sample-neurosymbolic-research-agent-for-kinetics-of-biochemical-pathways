@@ -1,0 +1,26 @@
+Metabolic_Control_Analysis: |
+  This answers the question "What if I slightly nudge this enzyme's activity?"
+  Using Metabolic Control Analysis (MCA), you can see how sensitive the whole
+  system is to tiny changes in a specific reaction. It helps identify "bottlenecks"
+  or rate-limiting steps.
+Knock_out_analysis: |
+  This answers the question, "What if I 'clamp' a concentration?"
+  You can force a species to stay at a constant concentration (e.g., to simulate
+  a constant supply of a nutrient or a fixed level of an inhibitor) and see how
+  the rest of the network adjusts.
+scaled_sensitivity_analysis: |
+  A scaled sensitivity analysis calculates the relative change in a model
+  output (such as a metabolite concentration) in response to a relative
+  change in a parameter (such as a rate constant), typically expressed
+  as a dimensionless elasticity or control coefficient. Unlike unscaled
+  analysis, which depends on the specific units of measurement, scaling
+  allows you to directly compare the "strength" of different parameters
+  across the entire system regardless of their magnitude. This is
+  particularly useful for identifying control bottlenecks in a
+  biochemical pathway, determining which enzymes have the most influence
+  over a specific flux, and assessing the robustness of a biological
+  system to external perturbations or genetic mutations.
+temporal_response_to_sudden_pulse: |
+  to simulate the temporal response of a species in a pathway, focus on a
+  Time Course Task triggered by a sudden change in the concentration of another
+  species
