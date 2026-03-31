@@ -1,6 +1,141 @@
-import re, yaml, base64, sys, subprocess, os, yaml, time
+import re, yaml, base64, sys, subprocess, os, yaml, time, json
 from typing import List, Tuple
 from pathlib import Path
+
+import boto3
+import markdown
+from IPython.display import HTML
+
+bedrock_runtime = boto3.client(
+    service_name='bedrock-runtime',
+    region_name='us-east-1'
+)
+s3_client = boto3.client('s3')
+
+
+def markdown_2_html(md: str):
+    return HTML(markdown.markdown(md,
+                extensions=['tables', 'meta',
+                            'fenced_code',
+                            'codehilite']))
+
+
+def extract_markdown_images(markdown: str) -> List[Tuple[str, str]]:
+    """
+    Extract all markdown images from text.
+
+    Args:
+        markdown: String containing markdown content
+
+    Returns:
+        List of tuples (alt_text, url) for each image found
+    """
+    matches = re.findall(r'!\[([^\]]*)\]\(([^\)]+)\)', markdown)
+    return matches
+
+
+def test_extract_markdown_images():
+    sample_text = """
+    Here's an image: ![A cat](https://example.com/cat.jpg)
+    And another: ![Dog photo](https://example.com/dog.png)
+    ![](https://example.com/no-alt.gif)
+    Regular link [not an image](https://example.com)
+    """
+    images = extract_markdown_images(sample_text)
+    assert images == [("A cat", "https://example.com/cat.jpg"),
+                      ("Dog photo", "https://example.com/dog.png"),
+                      ("", "https://example.com/no-alt.gif")]
+
+
+def save_image_to_s3(image_bytes, bucket_name, object_key):
+    """
+    Upload image to S3 (bucket remains private)
+    """
+    s3_client.put_object(
+        Bucket=bucket_name,
+        Key=object_key,
+        Body=image_bytes,
+        ContentType='image/png'
+        # No ACL needed - CloudFront will access via OAI
+    )
+    print(f"Wrote {len(image_bytes):,} bytes to s3://{bucket_name}/{object_key}")
+
+
+def shorten_long_strs(x, max_str_len: int = 50):
+    """ Input is a JSON object. """
+    if isinstance(x, list):
+        return [shorten_long_strs(y) for y in x]
+    elif isinstance(x, dict):
+        return {k: shorten_long_strs(v) for k, v in x.items()}
+    elif isinstance(x, str):
+        if len(x) > max_str_len:
+            return f"{x[:max_str_len]} ... [{len(x) - max_str_len} more]"
+        else:
+            return x
+    else:
+        return x
+
+
+def generate_stub_request_body(system_prompt: str) -> dict:
+    return {
+            "anthropic_version": "bedrock-2023-05-31",
+            "max_tokens": 2048,
+            "system": system_prompt,
+            "messages": [{
+                "role": "user",
+                "content": []
+            }]
+        }
+
+
+def invoke_model(model_id: str, request_body) -> str:
+    response = bedrock_runtime.invoke_model(
+        modelId=model_id,
+        contentType="application/json",
+        body=json.dumps(request_body)
+    )
+    resp_body = json.loads(response["body"].read())
+    text_output = "".join(x["text"] for x in resp_body['content'])
+    return text_output
+
+
+def user_mesg_2_content_blocks(message: str) -> List:
+    return [{
+        "type": "text",
+        "text": message
+    }]
+
+
+def add_content_blocks(request_body: dict, content_blocks: list):
+    request_body["messages"][0]["content"].extend(content_blocks)
+
+
+def add_user_mesg(request_body: dict, message: str):
+    add_content_blocks(request_body, user_mesg_2_content_blocks(message))
+
+
+def plot_files_2_content_blocks(plot_files: List[str]) -> List:
+    """
+    Return a list of content blocks that can be added to 
+    request_body["messages"][0]["content"]
+    """
+    encoded_images = [encode_image(plot_file) for plot_file in plot_files]
+    if len(encoded_images) > 0:
+        print(f"adding {len(encoded_images):,} images to the messages")
+    return [
+        {
+            "type": "image",
+            "source": {
+                "type": "base64",
+                "media_type": media_type,
+                "data": image_base64
+            }
+        }
+        for image_base64, media_type in encoded_images]
+
+
+def add_plot_files(request_body: dict, plot_files: List[str]):
+    add_content_blocks(request_body, plot_files_2_content_blocks(plot_files))
 
 
 class ForcedLiteralDumper(yaml.Dumper):
@@ -89,6 +224,10 @@ def remove_image(obj):
         return [remove_image(x) for x in obj]
     else:
         return obj
+
+
+def load_image(path: str) -> bytes:
+    return Path(path).read_bytes()
 
 
 def encode_image(path: Path) -> Tuple[bytes, str]:
