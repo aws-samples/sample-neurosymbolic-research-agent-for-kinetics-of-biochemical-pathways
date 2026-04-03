@@ -1,5 +1,5 @@
 import re, yaml, base64, sys, subprocess, os, yaml, time, json
-from typing import List, Tuple
+from typing import List, Tuple, Optional, Union
 from pathlib import Path
 
 import boto3
@@ -62,7 +62,10 @@ def save_image_to_s3(image_bytes, bucket_name, object_key):
 
 
 def shorten_long_strs(x, max_str_len: int = 50):
-    """ Input is a JSON object. """
+    """
+    Input is a JSON object. Useful for debugging to remove base64 encoded
+    images.
+    """
     if isinstance(x, list):
         return [shorten_long_strs(y) for y in x]
     elif isinstance(x, dict):
@@ -114,7 +117,7 @@ def add_user_mesg(request_body: dict, message: str):
     add_content_blocks(request_body, user_mesg_2_content_blocks(message))
 
 
-def plot_files_2_content_blocks(plot_files: List[str]) -> List:
+def plot_files_2_content_blocks(plot_files: List[Path]) -> List:
     """
     Return a list of content blocks that can be added to 
     request_body["messages"][0]["content"]
@@ -134,7 +137,7 @@ def plot_files_2_content_blocks(plot_files: List[str]) -> List:
         for image_base64, media_type in encoded_images]
 
 
-def add_plot_files(request_body: dict, plot_files: List[str]):
+def add_plot_files(request_body: dict, plot_files: List[Path]):
     add_content_blocks(request_body, plot_files_2_content_blocks(plot_files))
 
 
@@ -226,26 +229,48 @@ def remove_image(obj):
         return obj
 
 
-def load_image(path: str) -> bytes:
+def load_image(path: Union[str, Path]) -> bytes:
     return Path(path).read_bytes()
 
 
-def encode_image(path: Path) -> Tuple[bytes, str]:
+MEDIA_TYPES = {
+    "jpg": 'image/jpeg',
+    "jpeg": 'image/jpeg',
+    "png": 'image/png',
+    "gif": 'image/gif',
+    "webp": 'image/webp'
+}
+
+
+def encode_image(path_or_bytes: Union[Path, str, bytes],
+                 URL: Optional[str] = None) -> Tuple[bytes, str]:
     """
     Return the base64-encoded contents plus the media type.
     """
-    with open(path, "rb") as image_file:
-        image_base64 = base64.b64encode(image_file.read()).decode('utf-8')
-    media_type_map = {
-        '.jpg': 'image/jpeg',
-        '.jpeg': 'image/jpeg',
-        '.png': 'image/png',
-        '.gif': 'image/gif',
-        '.webp': 'image/webp'
-    }
-    file_ext = os.path.splitext(path)[1].lower()
-    media_type = media_type_map.get(file_ext, 'image/jpeg')
+    if isinstance(path_or_bytes, bytes):
+        image_bytes = path_or_bytes
+        assert URL, "Need a URL if we don't have a path"
+        file_ext = URL.split(".")[-1]
+    elif isinstance(path_or_bytes, (str, Path)):
+        image_bytes = Path(path_or_bytes).read_bytes()
+        file_ext = str(path_or_bytes).split(".")[-1]
+    else:
+        raise Exception(f"Unexpected type: {type(path_or_bytes)}")
+    image_base64 = base64.b64encode(image_bytes).decode('utf-8')
+    media_type = MEDIA_TYPES.get(file_ext, 'image/jpeg')
     return image_base64, media_type
+
+
+def encode_image_from_URL(URL: str) -> Optional[Tuple[bytes, str]]:
+    """
+    Return None if we couldn't load the image from the URL.
+    """
+    try:
+        buf: bytes = load_image(URL)
+    except Exception as ex:
+        print(f"Failed to load image from {URL}: {ex}")
+        return None
+    return encode_image(buf, URL)
 
 
 def load_prompt(prompt_id: str, **kwargs):
@@ -280,7 +305,7 @@ def print_multiline(prefix: str, contents: str):
 
 def strip(s):
     """
-    Safe version of s.strip()
+    Safe version of str.strip()
     
     >>> strip(None) == None
     s: Caught 'NoneType' object has no attribute 'strip'
