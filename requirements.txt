@@ -1,0 +1,9 @@
+copasi-basico
+matplotlib
+markdown
+'strands-agents[otel]'
+strands-agents-tools
+Pygments
+fastapi
+uvicorn
+sse-starlette
