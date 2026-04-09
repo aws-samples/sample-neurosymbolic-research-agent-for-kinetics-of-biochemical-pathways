@@ -8,7 +8,7 @@ from utils import (
     invoke_model, generate_stub_request_body, load_image,
     save_image_to_s3, shorten_long_strs, print_multiline,
     extract_markdown_images, add_user_mesg, add_content_blocks,
-    encode_image_from_URL, encode_images_from_paths
+    encode_image_from_URL
 )
 
 import boto3
@@ -21,7 +21,7 @@ from strands.handlers.callback_handler import PrintingCallbackHandler
 from mcp import stdio_client, StdioServerParameters
 
 model_id = "global.anthropic.claude-opus-4-6-v1"
-RUNS_DIR: Path = Path("/home/ec2-user/SageMaker/runs/")
+RUNS_DIR: Path = Path(__file__).resolve().parent / "runs"
 BUCKET = "sgh-copasi"
 CLOUDFRONT_BASE = "https://d3av6g8ag5yn2z.cloudfront.net/"
 CREATE_CF_DIST = False
@@ -339,8 +339,7 @@ class ReportGenerator:
             else:
                 prompt = f"\nThe simulation also generated {len(plot_files):,} plots:"
             message += [{"text": prompt},
-                        *plot_files_2_content_blocks(plot_files,
-                                                    for_strands_agents=True)]
+                        *plot_files_2_content_blocks(plot_files)]
         md_images = extract_markdown_images(report_md)
         md_images_enc = [(alt_text, encode_image_from_URL(URL))
                          for alt_text, URL in md_images]
@@ -355,8 +354,7 @@ class ReportGenerator:
                 (f"Inline image #{i,:} has alt_text of '{alt_text}':", image_block)
                 for (i, ((alt_text, _), image_block)) in \
                      enumerate(zip(md_images_enc,
-                                   plot_files_2_content_blocks(plot_files,
-                                                               for_strands_agents=True)))
+                                   plot_files_2_content_blocks(plot_files)))
             ]
             message += [{"text": prompt}, *blocks]
 

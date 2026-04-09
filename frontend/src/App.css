@@ -2,39 +2,26 @@
   display: flex;
   flex-direction: column;
   height: 100vh;
+  width: 100%;
   max-width: 1280px;
   margin: 0 auto;
-  padding: 0 1rem;
   box-sizing: border-box;
+  overflow: hidden;
 }
 
-.app-input {
-  flex-shrink: 0;
-  padding: 1rem 0;
-}
-
-.app-events {
-  flex: 1;
+.panel {
   min-height: 0;
   overflow-y: auto;
-}
-
-.app-report {
-  flex: 1;
-  min-height: 0;
-  overflow-y: auto;
-  border-top: 1px solid #e0e0e0;
+  overflow-x: hidden;
 }
 
 .connection-lost-banner {
   background: #fef2f2;
   border: 1px solid #fca5a5;
   color: #991b1b;
-  padding: 0.625rem 1rem;
+  padding: 0.5rem 1rem;
   text-align: center;
   font-size: 0.9rem;
   font-weight: 600;
-  border-radius: 4px;
-  margin-top: 0.5rem;
   flex-shrink: 0;
 }

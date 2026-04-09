@@ -27,9 +27,15 @@ export function ReportPanel({ report, error, status }: ReportPanelProps) {
     );
   }
 
-  // Hidden until report is available
+  // Placeholder when no report yet
   if (!report) {
-    return null;
+    return (
+      <div style={containerStyle}>
+        <div style={placeholderStyle}>
+          Report will appear here when the run completes
+        </div>
+      </div>
+    );
   }
 
   return (
@@ -61,6 +67,16 @@ const errorBoxStyle: React.CSSProperties = {
   padding: "1rem 1.25rem",
   fontSize: "0.95rem",
   lineHeight: 1.5,
+};
+
+const placeholderStyle: React.CSSProperties = {
+  display: "flex",
+  alignItems: "center",
+  justifyContent: "center",
+  height: "100%",
+  color: "#999",
+  fontSize: "1rem",
+  fontStyle: "italic",
 };
 
 /* ── CSS injected into the page for report HTML content ── */

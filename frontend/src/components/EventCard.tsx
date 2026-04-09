@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { marked } from "marked";
 import type { PipelineEvent, PipelineStage } from "../types/events";
 
 interface EventCardProps {
@@ -40,7 +41,7 @@ function summaryFor(event: PipelineEvent): string {
     case "stage_start":
       return event.message || "Starting...";
     case "stage_complete":
-      return event.result_summary || event.message || "Done";
+      return event.message || "Done";
     case "llm_call":
       return `LLM call (${event.model_id}) — ${event.response.slice(0, 80)}${event.response.length > 80 ? "…" : ""}`;
     case "code_execution":
@@ -112,26 +113,32 @@ function renderBody(event: PipelineEvent) {
     case "llm_call":
       return (
         <>
-          <div style={labelStyle}>Prompt</div>
-          <pre style={preStyle}>{event.prompt}</pre>
+          <details style={detailsStyle}>
+            <summary style={detailsSummaryStyle}>Prompt</summary>
+            <pre style={preStyle}>{event.prompt}</pre>
+          </details>
           <div style={labelStyle}>Response</div>
-          <pre style={preStyle}>{event.response}</pre>
+          <div
+            className="report-content"
+            style={resizableMdStyle}
+            dangerouslySetInnerHTML={{ __html: marked.parse(event.response, { async: false }) as string }}
+          />
         </>
       );
     case "code_execution":
       return (
         <>
           {event.stdout && (
-            <>
-              <div style={labelStyle}>stdout</div>
+            <details style={detailsStyle}>
+              <summary style={detailsSummaryStyle}>stdout</summary>
               <pre style={preStyle}>{event.stdout}</pre>
-            </>
+            </details>
           )}
           {event.stderr && (
-            <>
-              <div style={{ ...labelStyle, color: "#e65100" }}>stderr</div>
+            <details style={detailsStyle}>
+              <summary style={{ ...detailsSummaryStyle, color: "#e65100" }}>stderr</summary>
               <pre style={{ ...preStyle, borderColor: "#e65100" }}>{event.stderr}</pre>
-            </>
+            </details>
           )}
           {event.error_message && (
             <>
@@ -148,10 +155,20 @@ function renderBody(event: PipelineEvent) {
           Attempt {event.attempt_number} of {event.max_attempts} — {event.message}
         </div>
       );
-    case "stage_complete":
-      return (
-        <div style={metaStyle}>{event.result_summary || event.message}</div>
-      );
+    case "stage_complete": {
+      const text = event.result_summary || event.message || "";
+      const looksLikeMarkdown = /[#*`\-\n]/.test(text) && text.length > 100;
+      if (looksLikeMarkdown) {
+        return (
+          <div
+            className="report-content"
+            style={resizableMdStyle}
+            dangerouslySetInnerHTML={{ __html: marked.parse(text, { async: false }) as string }}
+          />
+        );
+      }
+      return <div style={metaStyle}>{text}</div>;
+    }
     case "run_complete":
       return <div style={metaStyle}>Report generated successfully.</div>;
     case "run_error":
@@ -264,4 +281,34 @@ const metaStyle: React.CSSProperties = {
   color: "#666",
   fontSize: "0.8125rem",
   padding: "0.25rem 0",
+};
+
+const detailsStyle: React.CSSProperties = {
+  marginTop: "0.5rem",
+  marginBottom: "0.25rem",
+};
+
+const detailsSummaryStyle: React.CSSProperties = {
+  fontWeight: 600,
+  fontSize: "0.75rem",
+  textTransform: "uppercase",
+  letterSpacing: "0.05em",
+  color: "#555",
+  cursor: "pointer",
+  userSelect: "none",
+  marginBottom: "0.25rem",
+};
+
+const resizableMdStyle: React.CSSProperties = {
+  overflow: "auto",
+  resize: "vertical",
+  minHeight: "80px",
+  maxHeight: "600px",
+  height: "200px",
+  fontSize: "0.8125rem",
+  lineHeight: 1.6,
+  border: "1px solid #e0e0e0",
+  borderRadius: "4px",
+  padding: "0.5rem 0.75rem",
+  background: "#fafafa",
 };
