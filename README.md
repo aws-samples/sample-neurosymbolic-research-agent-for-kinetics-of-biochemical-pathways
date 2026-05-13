@@ -7,40 +7,39 @@ life sciences, or finance where inaccurate responses are costly. We show here
 how to build agentic research agents whose responses are _provably correct_.
 
 In particular, we show how to build a
-[neurosymbolic](https://en.wikipedia.org/wiki/Neuro-symbolic_AI) research
-agent that answers natural language questions about biological pathways by
-designing, building, and executing [COPASI](https://copasi.org) simulations.
-The research agent uses a large language model (LLM) to select appropriate
-[BioModels](https://www.biomodels.org) models, and to generate, critique,
-and refine COPASI simulation code. They system then executes
-this simulation and then uses a large multimodal model (LMM) to convert
-the results of the simulation (both stdout and generated plots) into a
-human-readable research report.
+[neurosymbolic](https://en.wikipedia.org/wiki/Neuro-symbolic_AI) research agent
+that answers natural language questions about the kinetics of biological
+pathways by designing, building, and executing [COPASI](https://copasi.org)
+simulations. The research agent uses a large language model (LLM) to select
+appropriate [BioModels](https://www.biomodels.org) models, and to generate,
+critique, and refine COPASI simulation code. They system then executes this
+simulation and then uses a large multimodal model (LMM) to convert the results
+of the simulation (both stdout and generated plots) into a human-readable
+research report.
 
-To be concrete, this work shows how to build a neurosymbolic research agent
+This work shows how to build a neurosymbolic research agent
 that can provide *provably correct* answers to questions like 
 
-**Question:** What are the parts of the heart?
+1. What is the effect of knocking out MK, and ONLY MK, in the MAPK cascade?  
 
-**Answer:** The human heart is a four-chambered muscular organ comprising the
-          right/left atria (upper chambers) and right/left ventricles (lower
-          chambers). It includes four valves (tricuspid, pulmonary, mitral, 
-          aortic) to control flow, the septum dividing the sides, and major
-          vessels like the vena cava and aorta to pump blood.
+2. I'm interested in the MAPK cascade. Is it true that the steady-state
+   concentration of the activated signal, phosphorylated MAPK (MAPK-PP), is most
+   sensitive to the concentration of the initial trigger, MAPKKK activator,
+   rather than internal phosphatase levels ?
 
-**Question:** Does TP53 interact with DNA?
+3. In the zinc homeostasis system in E. coli, what is the temporal
+   response of ZntA expression to a sudden pulse of extracellular zinc? 
 
-**Answer:** Yes, it has DNA-binding transcription factor activity.
+4. In the zinc homeostasis system in E. coli, what is the temporal
+   response of ZntA expression to a sudden pulse of intracellular zinc? 
 
-**Question:** What are all the specific sub-types and variations of Pneumonia?
+The system described here will generate a report that answers each of these
+questions _provably correctly_. 
 
-**Answer:** Pneumonia is classified by its cause, where it was acquired, and which
-          part of the lung it affects. The main types are bacterial, viral,
-          fungal, and aspiration pneumonia.
-
-The framework described herein builds agentic systems that answers questions
-like these _accurately_. It does so by switching out the LLM reasoner (which 
-makes mistakes) with an ontological reasoner (which is provably correct).
+It does so by identifying a type of analysis, for example question \#1 is a
+knock-out analysis. It will build a COPASI simulation, knock out an appropriate
+species, and then generate time-course plots for the other species. By analyzing
+these plots the system can generate a summary report.
 
 ## Background 
 According to Accenture[^1], companies with AI-led processes achieve 2.5x higher
