@@ -362,7 +362,14 @@ class ReportGenerator:
         self._persist_artifact("gen_sum_critique-message",
                                yaml_dump(message),
                                suffix=".yaml")
-        text_output = str(agent(message))
+        # Strands SDK expects str or list[ContentBlock] — join all text parts
+        # into a single string prompt (images are referenced by URL in the
+        # markdown report, and the agent can use linkinator to verify them)
+        prompt_str = "\n".join(
+            m["text"] for m in message
+            if isinstance(m, dict) and "text" in m
+        )
+        text_output = str(agent(prompt_str))
         self._persist_artifact("gen_sum_critique-resp", text_output)
         return text_output
 

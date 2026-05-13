@@ -67,6 +67,7 @@ class Event(BaseModel):
     model_id: Optional[str] = None
 
     # code_execution fields
+    code: Optional[str] = None
     stdout: Optional[str] = None
     stderr: Optional[str] = None
     error_message: Optional[str] = None

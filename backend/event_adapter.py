@@ -81,6 +81,7 @@ class InstrumentedReportGenerator:
                     "error_mesg": error_mesg,
                     "code": code}), suffix=".yaml")
                 adapter._emit_event("code_execution", stage="run_code",
+                                    code=code,
                                     stdout=stdout or "",
                                     stderr=stderr or "",
                                     error_message=error_mesg or "",
@@ -121,7 +122,7 @@ class InstrumentedReportGenerator:
                     code, biomodel_id, analysis_type, stdout)
                 adapter._emit_event("stage_complete", stage="code_critique",
                                     message="Code critique generated",
-                                    result_summary=str(result)[:200] if result else "")
+                                    result_summary=str(result) if result else "")
                 return result
 
             def _evaluate_code_critique(self, code: str, critique: str) -> bool:
@@ -139,7 +140,7 @@ class InstrumentedReportGenerator:
                 result = super()._implement_code_critique(code, critique)
                 adapter._emit_event("stage_complete", stage="implement_code_critique",
                                     message="Code critique implemented",
-                                    result_summary=str(result)[:200] if result else "")
+                                    result_summary=str(result) if result else "")
                 return result
 
             def _generate_final_code(self, code: str, biomodel_id: str,
@@ -172,7 +173,7 @@ class InstrumentedReportGenerator:
                     code, stdout, analysis_type, report_md)
                 adapter._emit_event("stage_complete", stage="summary_critique",
                                     message="Summary critique generated",
-                                    result_summary=str(result)[:200] if result else "")
+                                    result_summary=str(result) if result else "")
                 return result
 
             def _evaluate_summary_critique(self, report_md: str, critique: str) -> bool:
@@ -190,7 +191,7 @@ class InstrumentedReportGenerator:
                 result = super()._implement_summary_critique(report_md, critique)
                 adapter._emit_event("stage_complete", stage="implement_summary_critique",
                                     message="Summary critique implemented",
-                                    result_summary=str(result)[:200] if result else "")
+                                    result_summary=str(result) if result else "")
                 return result
 
             def _generate_final_summary(self, biomodel_id: str, analysis_type: str,
@@ -264,9 +265,11 @@ class EngineEventAdapter:
             else:
                 # Success: result is ((md_path, report_md), (html_path, report_html))
                 (md_path, report_md), (html_path, report_html) = result
+                # report_html is an IPython HTML object — use .data for the string
+                html_str = report_html.data if hasattr(report_html, 'data') else str(report_html)
                 self._generator._emit_event(
                     "run_complete",
-                    report_html=str(report_html),
+                    report_html=html_str,
                     report_markdown=str(report_md),
                 )
         except Exception as e:

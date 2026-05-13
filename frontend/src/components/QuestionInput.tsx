@@ -1,4 +1,8 @@
-import { useState, type FormEvent } from "react";
+import { useState, useRef, useEffect, type FormEvent } from "react";
+
+const PRESET_QUESTIONS = [
+  "What happens if I knock out MK in the MAPK cascade?",
+];
 
 interface QuestionInputProps {
   onSubmit: (question: string) => void;
@@ -8,6 +12,21 @@ interface QuestionInputProps {
 export function QuestionInput({ onSubmit, disabled }: QuestionInputProps) {
   const [question, setQuestion] = useState("");
   const [validationError, setValidationError] = useState("");
+  const [showHistory, setShowHistory] = useState(false);
+  const [history, setHistory] = useState<string[]>([...PRESET_QUESTIONS]);
+  const historyRef = useRef<HTMLDivElement>(null);
+
+  // Close dropdown when clicking outside
+  useEffect(() => {
+    if (!showHistory) return;
+    const handler = (e: MouseEvent) => {
+      if (historyRef.current && !historyRef.current.contains(e.target as Node)) {
+        setShowHistory(false);
+      }
+    };
+    document.addEventListener("mousedown", handler);
+    return () => document.removeEventListener("mousedown", handler);
+  }, [showHistory]);
 
   const handleSubmit = (e: FormEvent) => {
     e.preventDefault();
@@ -17,12 +36,23 @@ export function QuestionInput({ onSubmit, disabled }: QuestionInputProps) {
       return;
     }
     setValidationError("");
+    // Add to history if not a duplicate
+    if (!history.includes(trimmed)) {
+      setHistory((prev) => [trimmed, ...prev]);
+    }
     onSubmit(trimmed);
+  };
+
+  const selectQuestion = (q: string) => {
+    setQuestion(q);
+    setShowHistory(false);
+    setValidationError("");
   };
 
   return (
     <form onSubmit={handleSubmit} style={formStyle}>
       <textarea
+        autoFocus
         value={question}
         onChange={(e) => {
           setQuestion(e.target.value);
@@ -51,16 +81,41 @@ export function QuestionInput({ onSubmit, disabled }: QuestionInputProps) {
             {validationError}
           </p>
         )}
-        <button
-          type="submit"
-          disabled={disabled}
-          style={{
-            ...buttonStyle,
-            ...(disabled ? disabledButtonStyle : {}),
-          }}
-        >
-          Start Research
-        </button>
+        <div style={buttonGroupStyle}>
+          <div style={historyWrapperStyle} ref={historyRef}>
+            <button
+              type="button"
+              onClick={() => setShowHistory((v) => !v)}
+              style={historyButtonStyle}
+            >
+              History ▾
+            </button>
+            {showHistory && (
+              <div style={dropdownStyle}>
+                {history.map((q, i) => (
+                  <button
+                    key={i}
+                    type="button"
+                    onClick={() => selectQuestion(q)}
+                    style={dropdownItemStyle}
+                  >
+                    {q}
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+          <button
+            type="submit"
+            disabled={disabled}
+            style={{
+              ...buttonStyle,
+              ...(disabled ? disabledButtonStyle : {}),
+            }}
+          >
+            Start Research
+          </button>
+        </div>
       </div>
     </form>
   );
@@ -100,6 +155,58 @@ const buttonRowStyle: React.CSSProperties = {
   gap: "0.5rem",
 };
 
+const buttonGroupStyle: React.CSSProperties = {
+  display: "flex",
+  gap: "0.5rem",
+  marginLeft: "auto",
+  alignItems: "center",
+};
+
+const historyWrapperStyle: React.CSSProperties = {
+  position: "relative",
+};
+
+const historyButtonStyle: React.CSSProperties = {
+  padding: "0.5rem 1rem",
+  fontSize: "0.9rem",
+  fontWeight: 600,
+  color: "#333",
+  backgroundColor: "#f0f0f0",
+  border: "1px solid #ccc",
+  borderRadius: "4px",
+  cursor: "pointer",
+  whiteSpace: "nowrap",
+};
+
+const dropdownStyle: React.CSSProperties = {
+  position: "absolute",
+  bottom: "calc(100% + 4px)",
+  right: 0,
+  minWidth: "300px",
+  maxWidth: "500px",
+  background: "#fff",
+  border: "1px solid #ddd",
+  borderRadius: "6px",
+  boxShadow: "0 4px 12px rgba(0,0,0,0.15)",
+  zIndex: 100,
+  maxHeight: "300px",
+  overflowY: "auto",
+};
+
+const dropdownItemStyle: React.CSSProperties = {
+  display: "block",
+  width: "100%",
+  padding: "0.625rem 0.75rem",
+  fontSize: "0.875rem",
+  textAlign: "left",
+  background: "none",
+  border: "none",
+  borderBottom: "1px solid #f0f0f0",
+  cursor: "pointer",
+  color: "#333",
+  lineHeight: 1.4,
+};
+
 const buttonStyle: React.CSSProperties = {
   padding: "0.5rem 1.25rem",
   fontSize: "0.9rem",
@@ -110,7 +217,6 @@ const buttonStyle: React.CSSProperties = {
   borderRadius: "4px",
   cursor: "pointer",
   whiteSpace: "nowrap",
-  marginLeft: "auto",
 };
 
 const disabledButtonStyle: React.CSSProperties = {

@@ -58,7 +58,12 @@ function summaryFor(event: PipelineEvent): string {
 }
 
 function hasBody(event: PipelineEvent): boolean {
-  return event.event_type !== "stage_start";
+  if (event.event_type === "stage_start") return false;
+  if (event.event_type === "stage_complete") {
+    const text = event.result_summary || "";
+    return text !== "" && text !== event.message;
+  }
+  return true;
 }
 
 function defaultExpanded(event: PipelineEvent): boolean {
@@ -128,17 +133,23 @@ function renderBody(event: PipelineEvent) {
     case "code_execution":
       return (
         <>
-          {event.stdout && (
-            <details style={detailsStyle}>
-              <summary style={detailsSummaryStyle}>stdout</summary>
-              <pre style={preStyle}>{event.stdout}</pre>
-            </details>
-          )}
-          {event.stderr && (
+          <details style={detailsStyle}>
+            <summary style={detailsSummaryStyle}>Code</summary>
+            <pre style={preStyle}>{event.code}</pre>
+          </details>
+          <details style={detailsStyle}>
+            <summary style={detailsSummaryStyle}>stdout</summary>
+            <pre style={preStyle}>{event.stdout || "(empty)"}</pre>
+          </details>
+          {event.stderr ? (
             <details style={detailsStyle}>
               <summary style={{ ...detailsSummaryStyle, color: "#e65100" }}>stderr</summary>
               <pre style={{ ...preStyle, borderColor: "#e65100" }}>{event.stderr}</pre>
             </details>
+          ) : (
+            <div style={{ ...detailsSummaryStyle, marginTop: "0.5rem", marginBottom: "0.25rem" }}>
+              stderr — No stderr
+            </div>
           )}
           {event.error_message && (
             <>
@@ -156,8 +167,14 @@ function renderBody(event: PipelineEvent) {
         </div>
       );
     case "stage_complete": {
-      const text = event.result_summary || event.message || "";
-      const looksLikeMarkdown = /[#*`\-\n]/.test(text) && text.length > 100;
+      const text = event.result_summary || "";
+      // No body if result_summary is empty or same as the header message
+      if (!text || text === event.message) {
+        return null;
+      }
+      // Only treat as markdown if it has markdown headings (## or ###)
+      // not just # which could be Python comments
+      const looksLikeMarkdown = /^#{1,4}\s/m.test(text) && text.length > 100;
       if (looksLikeMarkdown) {
         return (
           <div
@@ -166,6 +183,11 @@ function renderBody(event: PipelineEvent) {
             dangerouslySetInnerHTML={{ __html: marked.parse(text, { async: false }) as string }}
           />
         );
+      }
+      // For code-like content, show in a pre block
+      const looksLikeCode = /^(import |from |def |class |#!)/m.test(text);
+      if (looksLikeCode) {
+        return <pre style={preStyle}>{text}</pre>;
       }
       return <div style={metaStyle}>{text}</div>;
     }

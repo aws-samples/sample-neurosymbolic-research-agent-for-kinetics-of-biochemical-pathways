@@ -23,6 +23,8 @@ export function EventPanel({ events, status }: EventPanelProps) {
 
   const showPlaceholder = events.length === 0 && status === "idle";
 
+  const runId = events.length > 0 ? events[0]!.run_id : null;
+
   return (
     <div style={containerStyle}>
       {showPlaceholder ? (
@@ -30,9 +32,16 @@ export function EventPanel({ events, status }: EventPanelProps) {
           Start a research run to see events here
         </div>
       ) : (
-        events.map((event) => (
-          <EventCard key={event.seq} event={event} />
-        ))
+        <>
+          {runId && (
+            <div style={runIdStyle}>
+              Run ID: <code>{runId}</code>
+            </div>
+          )}
+          {events.map((event) => (
+            <EventCard key={event.seq} event={event} />
+          ))}
+        </>
       )}
       <div ref={bottomRef} />
     </div>
@@ -55,4 +64,14 @@ const placeholderStyle: React.CSSProperties = {
   color: "#999",
   fontSize: "1rem",
   fontStyle: "italic",
+};
+
+const runIdStyle: React.CSSProperties = {
+  padding: "0.375rem 0.75rem",
+  marginBottom: "0.5rem",
+  fontSize: "0.8rem",
+  color: "#666",
+  background: "#f5f5f5",
+  borderRadius: "4px",
+  fontFamily: "'SF Mono', Menlo, Consolas, monospace",
 };

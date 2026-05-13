@@ -51,6 +51,7 @@ export interface LlmCallEvent extends BaseEvent {
 export interface CodeExecutionEvent extends BaseEvent {
   event_type: "code_execution";
   stage: PipelineStage;
+  code: string;
   stdout: string;
   stderr: string;
   error_message: string;
