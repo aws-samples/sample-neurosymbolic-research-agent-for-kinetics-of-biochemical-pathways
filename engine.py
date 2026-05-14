@@ -124,7 +124,7 @@ class ReportGenerator:
         """Invoke kiro-cli in headless mode on the sandbox directory.
 
         Reads TASK.md, passes it as the prompt to kiro-cli which writes/updates
-        simulation.py in the sandbox directory.
+        simulation.py in the sandbox directory. Persists stdout/stderr as artifacts.
         """
         task_md = (sandbox_dir / "TASK.md").read_text()
         prompt = (
@@ -142,6 +142,16 @@ class ReportGenerator:
             timeout=300,
             shell=False,
         )
+
+        # Persist kiro-cli stdout and stderr as numbered artifacts
+        self._persist_artifact("kiro-cli-stdout", result.stdout or "(empty)")
+        self._persist_artifact("kiro-cli-stderr", result.stderr or "(empty)")
+
+        # Also print for the event adapter to capture
+        if result.stdout:
+            print(f"kiro-cli stdout:\n{result.stdout}")
+        if result.stderr:
+            print(f"kiro-cli stderr:\n{result.stderr}")
 
         # Read back the generated/updated code
         sim_path = sandbox_dir / "simulation.py"

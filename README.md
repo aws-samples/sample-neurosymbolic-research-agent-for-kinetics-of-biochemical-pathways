@@ -158,7 +158,7 @@ The application has three layers:
 
 - Python 3.11+
 - Node.js 18+
-- [uv](https://docs.astral.sh/uv/) (Python package manager)
+- [uv](https://docs.astral.sh/uv/) 0.7 (Python package manager)
 - [kiro-cli](https://kiro.dev/cli/) (AI coding agent, used for code generation)
 - AWS credentials configured with access to Amazon Bedrock (Claude) and S3
 - `KIRO_API_KEY` environment variable set (for kiro-cli headless mode)
@@ -193,7 +193,7 @@ npm install
 ### 4. Start the backend
 
 ```bash
-uv run uvicorn backend.app:app --reload --port 8000
+uv run uvicorn backend.app:app --reload --port 8000 --reload-exclude 'runs/'
 ```
 
 ### 5. Start the frontend (separate terminal)
@@ -206,6 +206,8 @@ npm run dev
 The frontend runs on `http://localhost:5173` and proxies `/api` requests to the backend on port 8000.
 
 ## How It Works
+
+For detailed architecture diagrams and component descriptions, see [architecture.md](architecture.md).
 
 1. You type a research question (e.g., "What happens if I knock out MK in the MAPK cascade?")
 2. The backend instantiates `ReportGenerator` and calls `generate()`
