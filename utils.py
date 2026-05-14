@@ -205,20 +205,19 @@ def run_python_code(code_string: str):
     start_time = time.time()
     tmp_path = None
     try:
-        # Write code to a temp file to avoid shell interpretation issues
-        with tempfile.NamedTemporaryFile(
-            mode="w", suffix=".py", delete=False
-        ) as tmp:
-            tmp.write(code_string)
-            tmp_path = tmp.name
+        # mkstemp creates the file with mode 0600 (owner-only read/write)
+        fd, tmp_path = tempfile.mkstemp(suffix=".py")
+        try:
+            os.write(fd, code_string.encode("utf-8"))
+        finally:
+            os.close(fd)
 
         command = [sys.executable, tmp_path]  # nosec: intentional code execution
-        # nosemgrep: python.lang.security.audit.dangerous-subprocess-use-audit
         # Security note: This function intentionally executes LLM-generated Python
         # code in a subprocess. The code is written to a temp file (no shell=True,
         # no string interpolation). This is the core functionality of the research
         # agent — it generates and runs COPASI simulation code.
-        result = subprocess.run(
+        result = subprocess.run(  # nosemgrep: python.lang.security.audit.dangerous-subprocess-use-audit
             command,
             capture_output=True,
             text=True,
@@ -232,7 +231,7 @@ def run_python_code(code_string: str):
     except Exception as e:
         return "", "", str(e), time.time() - start_time
     finally:
-        if tmp_path:
+        if tmp_path and os.path.exists(tmp_path):
             os.unlink(tmp_path)
 
 

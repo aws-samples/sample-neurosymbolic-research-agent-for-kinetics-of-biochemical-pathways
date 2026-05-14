@@ -23,7 +23,9 @@ from mcp import stdio_client, StdioServerParameters
 model_id = "global.anthropic.claude-opus-4-6-v1"
 RUNS_DIR: Path = Path(__file__).resolve().parent / "runs"
 BUCKET = "sgh-copasi"
-CLOUDFRONT_BASE = "https://d3av6g8ag5yn2z.cloudfront.net/"
+# Base URL for serving plots — set per-run in __init__
+PLOTS_BASE_URL_TEMPLATE = os.environ.get("PLOTS_BASE_URL", "http://localhost:8000/runs/{run_id}/plots/")
+CLOUDFRONT_BASE = "https://d3av6g8ag5yn2z.cloudfront.net/"  # fallback for S3 uploads
 CREATE_CF_DIST = False
 
 # Create MCP client with stdio transport
@@ -50,6 +52,7 @@ def extract_plot_files(stdout: str) -> List[Path]:
 
 
 def make_images_self_contained(markdown_text: str, run_id: str) -> str:
+    plots_base = PLOTS_BASE_URL_TEMPLATE.format(run_id=run_id)
     print(f"make_images_self_contained cwd: {Path.cwd()} run_id: {run_id}")
     pattern = r'!\[([^\]]*)\]\((.+)\.png\)'
     matches = list(re.finditer(pattern, markdown_text, re.IGNORECASE))
@@ -62,7 +65,7 @@ def make_images_self_contained(markdown_text: str, run_id: str) -> str:
             rel_path = f"plots/{URL}.png" if not URL.startswith("plots/") else f"{URL}.png"
             cloudfront_key = rel_path.split("/")[-1]
             print(f"rel path: {rel_path} cloudfront_key {cloudfront_key}")
-            new_link = f"![{alt_text}]({CLOUDFRONT_BASE}{cloudfront_key})"
+            new_link = f"![{alt_text}]({plots_base}{cloudfront_key})"
             markdown_text = (markdown_text[:start] +
                              new_link +
                              markdown_text[finish:])
@@ -90,10 +93,10 @@ class ReportGenerator:
         self._run_id = str(uuid.uuid4())
         self._run_dir: Path = RUNS_DIR / self._run_id
         self._run_dir.mkdir(parents=True, exist_ok=True)
-        self._run_dir.mkdir(parents=True, exist_ok=True)
         print(f"run dir: {str(self._run_dir)}")
         (self._run_dir / "plots").mkdir(parents=True, exist_ok=True)
         self._next_artifact_num: int = 0
+        self._plots_base_url = PLOTS_BASE_URL_TEMPLATE.format(run_id=self._run_id)
 
     def _persist_artifact(self, key: str, value: str,
                           suffix: str = ".txt") -> Path:
@@ -361,16 +364,10 @@ Update `simulation.py` to address all issues in the critique above.
         system_prompt = "You are an expert in Python, biochemistry, COPASI, "\
                         "and biological pathways"
 
-        def handler(**kwargs):
-            print("callback_handler:")
-            for k, v in kwargs.items():
-                print(f"  {k} -> {v}")
-
-        
         agent = Agent(
             system_prompt=system_prompt,
             callback_handler=PrintingCallbackHandler(),
-            tools=[linkinator_mcp_client],
+            tools=[],
             model=model_id
         )
 
@@ -538,11 +535,14 @@ Update `simulation.py` to address all issues in the critique above.
         plot_bytes = [load_image(path) for path in plot_files]
         for p_bytes, file_name in zip(plot_bytes, plot_files):
             cloudfront_key = str(file_name).split("/")[-1]
-            save_image_to_s3(p_bytes, BUCKET, "plots/" + cloudfront_key)
+            try:
+                save_image_to_s3(p_bytes, BUCKET, "plots/" + cloudfront_key)
+            except Exception as ex:
+                print(f"S3 upload skipped (serving locally): {ex}")
             cloudfront_keys.append(cloudfront_key)
         for i, cloudfront_key in enumerate(cloudfront_keys):
             report_md += load_prompt("summarize_result_one_plot", i=i,
-                                     src=f"{CLOUDFRONT_BASE}{cloudfront_key}")
+                                     src=f"{self._plots_base_url}{cloudfront_key}")
         report_md = self._post_fix_result_md(report_md)
         return report_md
 

@@ -5,11 +5,13 @@ and returns an SSE stream of structured pipeline events.
 """
 
 import logging
+from pathlib import Path
 from typing import AsyncGenerator
 
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, StreamingResponse
+from fastapi.staticfiles import StaticFiles
 from pydantic import ValidationError
 
 from backend.models import RunErrorResponse, RunRequest
@@ -18,6 +20,12 @@ from backend.run_manager import RunManager
 logger = logging.getLogger(__name__)
 
 app = FastAPI(title="Research Agent GUI")
+
+# Serve plot images from the runs directory
+# URL pattern: /plots/{run_id}/plots/{filename}.png
+_runs_dir = Path(__file__).resolve().parent.parent / "runs"
+_runs_dir.mkdir(parents=True, exist_ok=True)
+app.mount("/runs", StaticFiles(directory=str(_runs_dir)), name="runs")
 
 # CORS — allow all origins during development (tighten for production)
 app.add_middleware(
