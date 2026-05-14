@@ -137,7 +137,7 @@ class ReportGenerator:
         )
 
         # nosemgrep: python.lang.security.audit.dangerous-subprocess-use-audit
-        result = subprocess.run(
+        result = subprocess.run(  # nosemgrep: dangerous-subprocess-use-audit
             ["kiro-cli", "chat", "--no-interactive", "--trust-all-tools", prompt],
             capture_output=True,
             text=True,
