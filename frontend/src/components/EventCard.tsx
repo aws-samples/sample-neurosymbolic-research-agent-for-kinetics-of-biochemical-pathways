@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { marked } from "marked";
 import type { PipelineEvent, PipelineStage } from "../types/events";
+import { SafeHtml } from "./SafeHtml";
 
 interface EventCardProps {
   event: PipelineEvent;
@@ -123,10 +124,10 @@ function renderBody(event: PipelineEvent) {
             <pre style={preStyle}>{event.prompt}</pre>
           </details>
           <div style={labelStyle}>Response</div>
-          <div
+          <SafeHtml
             className="report-content"
             style={resizableMdStyle}
-            dangerouslySetInnerHTML={{ __html: marked.parse(event.response, { async: false }) as string }}
+            html={marked.parse(event.response, { async: false }) as string}
           />
         </>
       );
@@ -172,22 +173,22 @@ function renderBody(event: PipelineEvent) {
       if (!text || text === event.message) {
         return null;
       }
+      // Check for code first — Python code often has # comments that look like markdown headings
+      const looksLikeCode = /^(import |from |def |class |#!|if __name__|print\()/m.test(text)
+        || (/\bimport\b/.test(text) && /\bdef\b|\bclass\b|\bprint\(/.test(text));
+      if (looksLikeCode) {
+        return <pre style={preStyle}>{text}</pre>;
+      }
       // Only treat as markdown if it has markdown headings (## or ###)
-      // not just # which could be Python comments
       const looksLikeMarkdown = /^#{1,4}\s/m.test(text) && text.length > 100;
       if (looksLikeMarkdown) {
         return (
-          <div
+          <SafeHtml
             className="report-content"
             style={resizableMdStyle}
-            dangerouslySetInnerHTML={{ __html: marked.parse(text, { async: false }) as string }}
+            html={marked.parse(text, { async: false }) as string}
           />
         );
-      }
-      // For code-like content, show in a pre block
-      const looksLikeCode = /^(import |from |def |class |#!)/m.test(text);
-      if (looksLikeCode) {
-        return <pre style={preStyle}>{text}</pre>;
       }
       return <div style={metaStyle}>{text}</div>;
     }

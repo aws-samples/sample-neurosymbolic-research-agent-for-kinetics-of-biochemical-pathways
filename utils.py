@@ -196,18 +196,34 @@ def yaml_dump(obj) -> str:
 def run_python_code(code_string: str):
     """
     Runs a string of Python code in a new process and captures stdout/stderr.
+
+    The code is written to a temporary file and executed via the Python
+    interpreter to avoid command injection risks from passing code via -c.
     """
+    import tempfile
+
+    start_time = time.time()
+    tmp_path = None
     try:
-        start_time = time.time()
-        duration = 0
-        # Command to execute the Python interpreter with the code string as an argument
-        # We use sys.executable to ensure the same interpreter is used
-        command = [sys.executable, "-c", code_string]
+        # Write code to a temp file to avoid shell interpretation issues
+        with tempfile.NamedTemporaryFile(
+            mode="w", suffix=".py", delete=False
+        ) as tmp:
+            tmp.write(code_string)
+            tmp_path = tmp.name
+
+        command = [sys.executable, tmp_path]  # nosec: intentional code execution
+        # nosemgrep: python.lang.security.audit.dangerous-subprocess-use-audit
+        # Security note: This function intentionally executes LLM-generated Python
+        # code in a subprocess. The code is written to a temp file (no shell=True,
+        # no string interpolation). This is the core functionality of the research
+        # agent — it generates and runs COPASI simulation code.
         result = subprocess.run(
             command,
-            capture_output=True, # Captures stdout and stderr to result.stdout/stderr
-            text=True,           # Decodes output as strings (instead of bytes)
-            check=True           # Raises an exception if the command fails
+            capture_output=True,
+            text=True,
+            check=True,
+            shell=False,
         )
         return result.stdout, result.stderr, "", time.time() - start_time
     except subprocess.CalledProcessError as e:
@@ -215,6 +231,9 @@ def run_python_code(code_string: str):
                 f"Process failed with exit code {e.returncode}", time.time() - start_time)
     except Exception as e:
         return "", "", str(e), time.time() - start_time
+    finally:
+        if tmp_path:
+            os.unlink(tmp_path)
 
 
 def remove_image(obj):

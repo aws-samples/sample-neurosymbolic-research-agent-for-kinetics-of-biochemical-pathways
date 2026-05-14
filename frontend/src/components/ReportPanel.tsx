@@ -1,4 +1,5 @@
 import type { RunStatus } from "../hooks/useRunStream";
+import { SafeHtml } from "./SafeHtml";
 
 interface ReportPanelProps {
   report: { html: string; markdown: string } | null;
@@ -41,9 +42,9 @@ export function ReportPanel({ report, error, status }: ReportPanelProps) {
   return (
     <div style={containerStyle}>
       <style>{reportCss}</style>
-      <div
+      <SafeHtml
         className="report-content"
-        dangerouslySetInnerHTML={{ __html: report.html }}
+        html={report.html}
       />
     </div>
   );

@@ -102,6 +102,61 @@ class ReportGenerator:
         self._next_artifact_num += 1
         return path
 
+    def _create_sandbox(self, task_md: str, code: str = None) -> Path:
+        """Create a numbered sandbox directory with TASK.md and optional code file.
+
+        Returns the sandbox directory path.
+        """
+        sandbox_dir = self._run_dir / f"{self._next_artifact_num}-sandbox"
+        sandbox_dir.mkdir(parents=True, exist_ok=True)
+        self._next_artifact_num += 1
+
+        # Write the task file
+        (sandbox_dir / "TASK.md").write_text(task_md)
+
+        # Write existing code if provided
+        if code:
+            (sandbox_dir / "simulation.py").write_text(code)
+
+        return sandbox_dir
+
+    def _run_kiro_sandbox(self, sandbox_dir: Path) -> str:
+        """Invoke kiro-cli in headless mode on the sandbox directory.
+
+        Reads TASK.md, passes it as the prompt to kiro-cli which writes/updates
+        simulation.py in the sandbox directory.
+        """
+        task_md = (sandbox_dir / "TASK.md").read_text()
+        prompt = (
+            f"You are working in {sandbox_dir}. "
+            f"Read TASK.md and follow its instructions. "
+            f"Write or update simulation.py accordingly. Only modify simulation.py."
+        )
+
+        # nosemgrep: python.lang.security.audit.dangerous-subprocess-use-audit
+        result = subprocess.run(
+            ["kiro-cli", "chat", "--no-interactive", "--trust-all-tools", prompt],
+            capture_output=True,
+            text=True,
+            cwd=str(sandbox_dir),
+            timeout=300,
+            shell=False,
+        )
+
+        # Read back the generated/updated code
+        sim_path = sandbox_dir / "simulation.py"
+        if sim_path.exists():
+            return sim_path.read_text()
+        else:
+            # Fallback: check if kiro wrote to a different file
+            py_files = list(sandbox_dir.glob("*.py"))
+            if py_files:
+                return py_files[0].read_text()
+            raise RuntimeError(
+                f"kiro-cli did not produce a .py file in {sandbox_dir}. "
+                f"stdout: {result.stdout[:500]}, stderr: {result.stderr[:500]}"
+            )
+
     def _choose_model(self, description: str) -> str:
         """
         The result is the biomodels ID
@@ -138,23 +193,20 @@ class ReportGenerator:
         return extract_result_block(str(response))
 
     def _write_copasi_code(self, biomodels_id: str, analysis_type: str):
-        agent = Agent(
-            system_prompt="You are an expert in biochemistry, COPASI, and biological pathways",
-            callback_handler=None,
-            model=model_id
-        )
-        prompt = load_prompt("write_copasi_code",
+        template_path = Path(__file__).resolve().parent / "task-templates" / "write-copasi-code.md"
+        task_md = template_path.read_text().format(
+            run_dir=self._run_dir,
             question=self._question,
-            this_analysis_desc=analysis_types[analysis_type],
-            example_code=load_example_code(analysis_type),
             biomodels_id=biomodels_id,
-            run_id=self._run_id
+            analysis_type=analysis_type,
+            analysis_type_desc=analysis_types[analysis_type],
+            example_code=load_example_code(analysis_type),
         )
-        self._persist_artifact("write_copasi_code-prompt", prompt)
-        response = agent(prompt, model=model_id)
-        response = str(response)
-        self._persist_artifact("write_copasi_code-resp", response)
-        return extract_result_block(response)
+        sandbox_dir = self._create_sandbox(task_md)
+        self._persist_artifact("write_copasi_code-task", task_md, suffix=".md")
+        code = self._run_kiro_sandbox(sandbox_dir)
+        self._persist_artifact("write_copasi_code-result", code)
+        return code
 
     def _fix_code(self, code: str, stdout: str, stderr: str,
                   error_mesg: str) -> str:
@@ -248,22 +300,29 @@ class ReportGenerator:
 
     def _implement_code_critique(self, code: str, critique: str) -> str:
         """
-        Given a critique from a previous inference, return True if
-        the critique is suggesting changes.
+        Given a critique from a previous inference, use kiro-cli to
+        update the code based on the critique.
         """
-        agent = Agent(
-            system_prompt="You are an expert in Python, biochemistry, COPASI,"\
-                          " and biological pathways",
-            callback_handler=None,
-            model=model_id
-        )
-        prompt = load_prompt("implement_code_critique", code=code,
-                             critique=critique)
-        self._persist_artifact("impl_code_critique-prompt", prompt)
-        response = agent(prompt, model=model_id)
-        response = str(response)
-        self._persist_artifact("impl_code_critique-resp", response)
-        new_code = extract_result_block(response)
+        task_md = f"""# Task: Implement Code Critique
+
+## General Instructions
+- Only use the `copasi-basico` PyPI package (imported as `from basico import *`)
+- Use `matplotlib` for plotting
+- Use `uuid4` for generating unique filenames
+- Save all plots to: `{self._run_dir}/plots/<guid>.png`
+- For each plot saved, print a line: `Plot generated: <full_path>`
+- Write clean, simple Python code with no duplicated logic
+- The existing code is in `simulation.py` — update it to address the critique below
+
+## Critique to Address
+{critique}
+
+## Output
+Update `simulation.py` to address all issues in the critique above.
+"""
+        sandbox_dir = self._create_sandbox(task_md, code=code)
+        self._persist_artifact("impl_code_critique-task", task_md, suffix=".md")
+        new_code = self._run_kiro_sandbox(sandbox_dir)
         self._persist_artifact("impl_code_critique-result", new_code)
         return new_code
 

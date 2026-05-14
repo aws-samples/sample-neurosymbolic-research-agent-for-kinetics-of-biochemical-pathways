@@ -1,4 +1,4 @@
-# Neurosymbolic research agent that is expert in biological pathways
+# A neurosymbolic research agent that is expert in biological pathways
 
 One roadblock to the broad adoption of Generative AI agentic systems (such as
 research agents) is the fact that they hallucinate (make up "facts") and reason
@@ -14,11 +14,11 @@ simulations. The research agent uses a large language model (LLM) to select
 appropriate [BioModels](https://www.biomodels.org) models, and to generate,
 critique, and refine COPASI simulation code. They system then executes this
 simulation and then uses a large multimodal model (LMM) to convert the results
-of the simulation (both stdout and generated plots) into a human-readable
+of the simulation (both textual outputs and plots) into a human-readable
 research report.
 
-This work shows how to build a neurosymbolic research agent
-that can provide *provably correct* answers to questions like 
+This work shows how to build a neurosymbolic research agent that can provide
+*provably correct* answers to questions like 
 
 1. What is the effect of knocking out MK, and ONLY MK, in the MAPK cascade?  
 
@@ -36,10 +36,11 @@ that can provide *provably correct* answers to questions like
 The system described here will generate a report that answers each of these
 questions _provably correctly_. 
 
-It does so by identifying a type of analysis, for example question \#1 is a
-knock-out analysis. It will build a COPASI simulation, knock out an appropriate
-species, and then generate time-course plots for the other species. By analyzing
-these plots the system can generate a summary report.
+For example, consider question \#1: the system will first determine that this is
+a knock-out analysis. It will then build a COPASI simulation that knocks out an
+appropriate species and then generates time-course plots for the other species.
+By analyzing these plots (the output of the simulation) the system can generate
+a summary report.
 
 ## Background 
 According to Accenture[^1], companies with AI-led processes achieve 2.5x higher
@@ -82,9 +83,9 @@ many other domains.
 ## Introduction
 
 This project describes a framework for building neurosymbolic research agents
-(asynchronous chatbots) that can accurately answer questions based on the
-kinetics of biochemical pathways. Rather than relying solely on an LLM to
-generate answers (which risks hallucinations), the system uses a hybrid
+(asynchronous non-conversational chatbots) that can accurately answer questions
+based on the kinetics of biochemical pathways. Rather than relying solely on an
+LLM to generate answers (which risks hallucinations), the system uses a hybrid
 approach:
 
 1. a set of LLM inferences (including kiro-cli) generates Python code that
@@ -104,9 +105,14 @@ We here demonstrate this system with working code
 
 The application has three layers:
 
-- **Engine** (`engine.py`, `utils.py`) — The core research pipeline. Uses Strands Agents SDK with Claude (via Amazon Bedrock) to orchestrate multi-step LLM reasoning, code generation, execution, and report writing.
-- **Backend** (`backend/`) — A FastAPI server that wraps the engine, emitting structured JSON events over Server-Sent Events (SSE) so the frontend can show real-time progress.
-- **Frontend** (`frontend/`) — A React + TypeScript (Vite) single-page app with three resizable panels: question input, event log, and rendered report.
+- **Engine** (`engine.py`, `utils.py`) — The core research pipeline. Uses
+  Strands Agents SDK with Claude (via Amazon Bedrock) to orchestrate multi-step
+  LLM reasoning, code generation, execution, and report writing.
+- **Backend** (`backend/`) — A FastAPI server that wraps the engine, emitting
+  structured JSON events over Server-Sent Events (SSE) so the frontend can show
+  real-time progress.
+- **Frontend** (`frontend/`) — A React + TypeScript (Vite) single-page app with
+  three resizable panels: question input, event log, and rendered report.
 
 ## Project Structure
 
@@ -153,30 +159,44 @@ The application has three layers:
 - Python 3.11+
 - Node.js 18+
 - [uv](https://docs.astral.sh/uv/) (Python package manager)
+- [kiro-cli](https://kiro.dev/cli/) (AI coding agent, used for code generation)
 - AWS credentials configured with access to Amazon Bedrock (Claude) and S3
+- `KIRO_API_KEY` environment variable set (for kiro-cli headless mode)
 
 ## Getting Started
 
-### 1. Install Python dependencies
+### 1. Install kiro-cli
+
+```bash
+curl -fsSL https://cli.kiro.dev/install | bash
+```
+
+Set your API key (get one from [app.kiro.dev](https://app.kiro.dev)):
+
+```bash
+export KIRO_API_KEY="your-api-key-here"
+```
+
+### 2. Install Python dependencies
 
 ```bash
 uv sync
 ```
 
-### 2. Install frontend dependencies
+### 3. Install frontend dependencies
 
 ```bash
 cd frontend
 npm install
 ```
 
-### 3. Start the backend
+### 4. Start the backend
 
 ```bash
 uv run uvicorn backend.app:app --reload --port 8000
 ```
 
-### 4. Start the frontend (separate terminal)
+### 5. Start the frontend (separate terminal)
 
 ```bash
 cd frontend
@@ -206,3 +226,21 @@ The frontend runs on `http://localhost:5173` and proxies `/api` requests to the 
 - `analysis-types.yaml` — Analysis types the agent can perform
 - `prompts.yaml` — All LLM prompt templates
 - `engine.py` constants: `model_id`, `BUCKET`, `CLOUDFRONT_BASE`
+
+
+## Security
+
+See [CONTRIBUTING](CONTRIBUTING.md#security-issue-notifications) for more information.
+
+## License
+
+This library is licensed under the MIT-0 License. See the [LICENSE](LICENSE) file.
+
+
+[^1]: https://www.accenture.com/us-en/insights/strategic-managed-services/reinvent-operations-with-genai?c=acn_glb_aipoweredoperatmediarelations_14200178&n=mrl_0924
+[^2]: https://www.mckinsey.com/capabilities/tech-and-ai/our-insights/the-economic-potential-of-generative-ai-the-next-productivity-frontier
+[^3]: https://www.exponentialview.co/p/2025-in-25-stats
+[^4]: https://arxiv.org/pdf/2001.08361
+[^5]: https://www.nytimes.com/2025/05/05/technology/ai-hallucinations-chatgpt-google.html
+[^6]: https://www.ciodive.com/news/why-enterprise-ai-pilots-fail/808751/
+[^7]: https://www.capgemini.com/us-en/news/press-releases/trust-and-human-ai-collaboration-set-to-define-the-next-era-of-agentic-ai-unlocking-450-billion-opportunity-by-2028/
