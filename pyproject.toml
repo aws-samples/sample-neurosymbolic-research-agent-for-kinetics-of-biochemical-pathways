@@ -16,4 +16,5 @@ dependencies = [
     "strands-agents-tools>=0.4.0",
     "strands-agents[otel]>=1.35.0",
     "uvicorn>=0.44.0",
+    "watchfiles>=1.1.1",
 ]
