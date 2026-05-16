@@ -1,4 +1,4 @@
-# A neurosymbolic research agent that is expert in biological pathways
+# A neurosymbolic research agent that is expert in the kinetics of biological pathways
 
 One roadblock to the broad adoption of Generative AI agentic systems (such as
 research agents) is the fact that they hallucinate (make up "facts") and reason
@@ -23,10 +23,10 @@ This work shows how to build a neurosymbolic research agent that can provide
    response of ZntA expression to a sudden pulse of intracellular zinc? 
 
 For example, consider question \#1: the system will first determine that this is
-a knock-out analysis. It will then build a COPASI simulation that knocks out an
-appropriate species and then generates time-course plots for the other species.
-By analyzing these plots (the output of the simulation) the system can generate
-a summary report.
+a knock-out analysis. It will then build a [COPASI](https://copasi.org)
+simulation that knocks out an appropriate species and then generates time-course
+plots for the other species. By analyzing these plots (the output of the
+simulation) the system can generate a summary report.
 
 In particular, we show how to build a
 [neurosymbolic](https://en.wikipedia.org/wiki/Neuro-symbolic_AI) research agent
@@ -309,9 +309,16 @@ For detailed architecture diagrams and component descriptions, see [architecture
 
 The following screenshots show a sample run, the final summary report is [here](assets/sample-run-final-summary-report.md).
 
+This is the initial screen:
+
 ![first screenshot](assets/sample-run-initial-screenshot.png)
 
+After entering a question in the text box, the middle panel showing the
+ongoing progress:
+
 ![second screenshot](assets/sample-run-mid-screenshot.png)
+
+Finally, when the answer is ready the summary report is shown in the bottom panel. The full report is [here](assets/sample-run-final-summary-report.md):
 
 ![third screenshot](assets/sample-run-final-screenshot.png)
 
