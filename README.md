@@ -308,6 +308,16 @@ For detailed architecture diagrams and component descriptions, see [architecture
 - `prompts.yaml` — All LLM prompt templates
 - `engine.py` constants: `model_id`, `BUCKET`, `CLOUDFRONT_BASE`
 
+## Screenshots
+
+The following screenshots show a sample run, the final summary report is [here](assets/sample-run-final-summary-report.md).
+
+![first screenshot](assets/sample-run-initial-screenshot.png)
+
+![second screenshot](assets/sample-run-mid-screenshot.png)
+
+![third screenshot](assets/sample-run-final-screenshot.png)
+
 
 ## Security
 

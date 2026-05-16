@@ -484,7 +484,8 @@ Update `simulation.py` to address all issues in the critique above.
     def _generate_final_summary(
             self, biomodel_id: str, analysis_type: str,
             code: str, stdout: str, stderr: str,
-            plot_files: List[Path]
+            plot_files: List[Path],
+            max_critique_iterations: int = 5
             ) -> Tuple[Tuple[Path, str], Tuple[Path, str]]:
         report_md = self._summarize_result(
             biomodel_id, analysis_type,
@@ -494,16 +495,24 @@ Update `simulation.py` to address all issues in the critique above.
         html_path = self._persist_artifact("report", str(report_html.data),
                                            suffix=".html")
         self._most_recent_reports = (md_path, html_path)
-        while critique := self._generate_summary_critique(
-                                code, stdout, analysis_type, report_md):
+        iteration = 0
+        while iteration < max_critique_iterations:
+            critique = self._generate_summary_critique(
+                code, stdout, analysis_type, report_md)
+            if not critique:
+                break
             if not self._evaluate_summary_critique(report_md, critique):
-                print("Finished")
-                return (md_path, report_md), (html_path, report_html)
+                print("Finished — critique found no issues")
+                break
             report_md = self._implement_summary_critique(report_md, critique)
             md_path = self._persist_artifact("report", str(report_md), suffix=".md")
             report_html = markdown_2_html(report_md)
             html_path = self._persist_artifact("report", str(report_html.data),
                                                suffix=".html")
+            iteration += 1
+        if iteration >= max_critique_iterations:
+            print(f"Reached max summary critique iterations ({max_critique_iterations})")
+        return (md_path, report_md), (html_path, report_html)
 
     def _summarize_result(self, biomodel_id: str, analysis_type: str,
                           code: str, stdout: str, stderr: str,
