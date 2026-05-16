@@ -6,17 +6,6 @@ incorrectly. This is particularly acute in regulated domains like healthcare,
 life sciences, or finance where inaccurate responses are costly. We show here
 how to build agentic research agents whose responses are _provably correct_.
 
-In particular, we show how to build a
-[neurosymbolic](https://en.wikipedia.org/wiki/Neuro-symbolic_AI) research agent
-that answers natural language questions about the kinetics of biological
-pathways by designing, building, and executing [COPASI](https://copasi.org)
-simulations. The research agent uses a large language model (LLM) to select
-appropriate [BioModels](https://www.biomodels.org) models, and to generate,
-critique, and refine COPASI simulation code. They system then executes this
-simulation and then uses a large multimodal model (LMM) to convert the results
-of the simulation (both textual outputs and plots) into a human-readable
-research report.
-
 This work shows how to build a neurosymbolic research agent that can provide
 *provably correct* answers to questions like 
 
@@ -33,14 +22,23 @@ This work shows how to build a neurosymbolic research agent that can provide
 4. In the zinc homeostasis system in E. coli, what is the temporal
    response of ZntA expression to a sudden pulse of intracellular zinc? 
 
-The system described here will generate a report that answers each of these
-questions _provably correctly_. 
-
 For example, consider question \#1: the system will first determine that this is
 a knock-out analysis. It will then build a COPASI simulation that knocks out an
 appropriate species and then generates time-course plots for the other species.
 By analyzing these plots (the output of the simulation) the system can generate
 a summary report.
+
+In particular, we show how to build a
+[neurosymbolic](https://en.wikipedia.org/wiki/Neuro-symbolic_AI) research agent
+that answers natural language questions about the kinetics of biological
+pathways by designing, building, and executing [COPASI](https://copasi.org)
+simulations. The research agent uses a large language model (LLM) to select
+appropriate [BioModels](https://www.biomodels.org) models, and both an LLM and
+[kiro-cli](https://kiro.dev/cli/) to generate, critique, and refine COPASI
+simulation code. They system then executes this simulation and then uses a large
+multimodal model (LMM) to convert the results of the simulation (both textual
+outputs and plots) into a human-readable research report.
+
 
 ## Background 
 According to Accenture[^1], companies with AI-led processes achieve 2.5x higher
@@ -88,8 +86,8 @@ based on the kinetics of biochemical pathways. Rather than relying solely on an
 LLM to generate answers (which risks hallucinations), the system uses a hybrid
 approach:
 
-1. a set of LLM inferences (including kiro-cli) generates Python code that
-builds a simulation to answer the question.
+1. kiro-cli generates, critiques and fixes Python code that
+builds a simulation that answers the question.
 
 2. the generated Python code is executed and we gather up its outputs (stdout,
 stderr, generated plots).
@@ -104,7 +102,6 @@ incorrectly, simulations that are difficult to create).
 We here demonstrate this system with working code.
 
 ## Architecture
-
 
 We will hereafter discuss the framework in detail; it creates neurosymbolic
 research agents that use a simulator to generate more accurate answers to
