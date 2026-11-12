@@ -27,6 +27,11 @@ BUCKET = "sgh-copasi"
 PLOTS_BASE_URL_TEMPLATE = os.environ.get("PLOTS_BASE_URL", "http://localhost:8000/runs/{run_id}/plots/")
 CLOUDFRONT_BASE = "https://d3av6g8ag5yn2z.cloudfront.net/"  # fallback for S3 uploads
 CREATE_CF_DIST = False
+# kiro-cli now writes, runs, fixes and critiques the simulation in one session,
+# so it needs far longer than a single code-writing call.
+KIRO_TIMEOUT_SECS = int(os.environ.get("KIRO_TIMEOUT_SECS", "1800"))
+MAX_FIX_ATTEMPTS = 10
+MAX_CODE_CRITIQUE_ITERATIONS = 5
 
 # Create MCP client with stdio transport
 linkinator_mcp_client = MCPClient(lambda: stdio_client(
@@ -123,52 +128,63 @@ class ReportGenerator:
 
         return sandbox_dir
 
-    def _run_kiro_sandbox(self, sandbox_dir: Path) -> str:
+    def _plots_env(self) -> dict:
+        """Environment the simulation reads to know where to save plots."""
+        return {"PLOTS_DIR": str(self._run_dir / "plots")}
+
+    def _run_kiro_sandbox(self, sandbox_dir: Path) -> Tuple[str, str]:
         """Invoke kiro-cli in headless mode on the sandbox directory.
 
-        Reads TASK.md, passes it as the prompt to kiro-cli which writes/updates
-        simulation.py in the sandbox directory. Persists stdout/stderr as artifacts.
+        kiro-cli reads TASK.md, then writes, runs, fixes and critiques
+        simulation.py until it is done, and writes its final critique to
+        NOTES.md. Persists kiro-cli's stdout/stderr as artifacts.
+
+        Returns (code, notes).
         """
-        task_md = (sandbox_dir / "TASK.md").read_text()
         prompt = (
             f"You are working in {sandbox_dir}. "
-            f"Read TASK.md and follow its instructions. "
-            f"Write or update simulation.py accordingly. Only modify simulation.py."
+            f"Read TASK.md and follow its workflow to the end. "
+            f"Only create or modify simulation.py and NOTES.md."
         )
 
-        # nosemgrep: python.lang.security.audit.dangerous-subprocess-use-audit
-        result = subprocess.run(  # nosemgrep: dangerous-subprocess-use-audit
-            ["kiro-cli", "chat", "--no-interactive", "--trust-all-tools", prompt],
-            capture_output=True,
-            text=True,
-            cwd=str(sandbox_dir),
-            timeout=300,
-            shell=False,
-        )
+        try:
+            # nosemgrep: python.lang.security.audit.dangerous-subprocess-use-audit
+            result = subprocess.run(  # nosemgrep: dangerous-subprocess-use-audit
+                ["kiro-cli", "chat", "--no-interactive", "--trust-all-tools", prompt],
+                capture_output=True,
+                text=True,
+                cwd=str(sandbox_dir),
+                timeout=KIRO_TIMEOUT_SECS,
+                shell=False,
+            )
+            stdout, stderr, returncode = result.stdout, result.stderr, result.returncode
+        except subprocess.TimeoutExpired as ex:
+            # Keep whatever simulation.py kiro-cli got to; the engine's own run
+            # below decides whether it is usable.
+            stdout = ex.stdout.decode() if isinstance(ex.stdout, bytes) else (ex.stdout or "")
+            stderr = ex.stderr.decode() if isinstance(ex.stderr, bytes) else (ex.stderr or "")
+            stderr += f"\n[kiro-cli timed out after {KIRO_TIMEOUT_SECS}s]"
+            returncode = None
 
         # Persist kiro-cli stdout and stderr as numbered artifacts
-        self._persist_artifact("kiro-cli-stdout", result.stdout or "(empty)")
-        self._persist_artifact("kiro-cli-stderr", result.stderr or "(empty)")
+        self._persist_artifact("kiro-cli-stdout", stdout or "(empty)")
+        self._persist_artifact("kiro-cli-stderr", stderr or "(empty)")
 
         # Also print for the event adapter to capture
-        if result.stdout:
-            print(f"kiro-cli stdout:\n{result.stdout}")
-        if result.stderr:
-            print(f"kiro-cli stderr:\n{result.stderr}")
+        if stdout:
+            print(f"kiro-cli stdout:\n{stdout}")
+        if stderr:
+            print(f"kiro-cli stderr:\n{stderr}")
 
-        # Read back the generated/updated code
         sim_path = sandbox_dir / "simulation.py"
-        if sim_path.exists():
-            return sim_path.read_text()
-        else:
-            # Fallback: check if kiro wrote to a different file
-            py_files = list(sandbox_dir.glob("*.py"))
-            if py_files:
-                return py_files[0].read_text()
+        if not sim_path.exists():
             raise RuntimeError(
-                f"kiro-cli did not produce a .py file in {sandbox_dir}. "
-                f"stdout: {result.stdout[:500]}, stderr: {result.stderr[:500]}"
+                f"kiro-cli (exit code {returncode}) did not produce simulation.py "
+                f"in {sandbox_dir}. stdout: {stdout[-500:]}, stderr: {stderr[-500:]}"
             )
+        notes_path = sandbox_dir / "NOTES.md"
+        notes = notes_path.read_text() if notes_path.exists() else "(kiro-cli wrote no NOTES.md)"
+        return sim_path.read_text(), notes
 
     def _choose_model(self, description: str) -> str:
         """
@@ -205,41 +221,37 @@ class ReportGenerator:
         self._persist_artifact("choose-analysis-type-resp", response)
         return extract_result_block(str(response))
 
-    def _write_copasi_code(self, biomodels_id: str, analysis_type: str):
+    def _write_copasi_code(self, biomodels_id: str,
+                           analysis_type: str) -> Tuple[str, str]:
+        """One kiro-cli session writes, runs, fixes, critiques and refines the
+        simulation. Returns (final_code, kiro_cli_notes)."""
         template_path = Path(__file__).resolve().parent / "task-templates" / "write-copasi-code.md"
+        sandbox_dir = self._run_dir / f"{self._next_artifact_num}-sandbox"
+        # kiro-cli's trial runs write plots here, so they never mix with the
+        # plots from the engine's own final run in {run_dir}/plots.
+        scratch_plots_dir = sandbox_dir / "plots"
         task_md = template_path.read_text().format(
-            run_dir=self._run_dir,
             question=self._question,
             biomodels_id=biomodels_id,
             analysis_type=analysis_type,
             analysis_type_desc=analysis_types[analysis_type],
             example_code=load_example_code(analysis_type),
+            scratch_plots_dir=scratch_plots_dir,
+            python=sys.executable,
+            max_fix_attempts=MAX_FIX_ATTEMPTS,
+            max_critique_iterations=MAX_CODE_CRITIQUE_ITERATIONS,
         )
         sandbox_dir = self._create_sandbox(task_md)
+        scratch_plots_dir.mkdir(parents=True, exist_ok=True)
         self._persist_artifact("write_copasi_code-task", task_md, suffix=".md")
-        code = self._run_kiro_sandbox(sandbox_dir)
+        code, notes = self._run_kiro_sandbox(sandbox_dir)
         self._persist_artifact("write_copasi_code-result", code)
-        return code
-
-    def _fix_code(self, code: str, stdout: str, stderr: str,
-                  error_mesg: str) -> str:
-        agent = Agent(
-            system_prompt="You are an expert in Python, biochemistry, COPASI, and biological pathways",
-            callback_handler=None,
-            model=model_id
-        )
-        prompt = load_prompt("fix_code", code=code, stdout=stdout, stderr=stderr,
-                             error_mesg=error_mesg)
-        self._persist_artifact("fix-code-prompt", prompt)
-        response = agent(prompt, model=model_id)
-        response = str(response)
-        self._persist_artifact("fix-code-resp", response)
-        new_code = extract_result_block(response)
-        self._persist_artifact("fix-code-result", new_code)
-        return new_code
+        self._persist_artifact("write_copasi_code-notes", notes, suffix=".md")
+        return code, notes
 
     def _run_python_code(self, code: str) -> Tuple[str, str, str]:
-        stdout, stderr, error_mesg, duration = run_python_code(code)
+        stdout, stderr, error_mesg, duration = run_python_code(
+            code, extra_env=self._plots_env())
         self._persist_artifact("run-python-code", yaml_dump({
             "stdout": stdout,
             "stderr": stderr,
@@ -248,107 +260,6 @@ class ReportGenerator:
             "code": code}), suffix=".yaml")
         print(f"Python execution took {duration:.2f} secs")
         return stdout, stderr, error_mesg
-
-    def _run_and_maybe_fix_code(self, code: str,
-                                max_fix_attempts: int = 10,
-                                this_fix_attempt: int = 0):
-        stdout, stderr, error_mesg = self._run_python_code(code)
-        if error_mesg.strip() == "" and (stderr is None or stderr.strip() == ""):
-            print("Fixed")
-            return code, stdout, stderr
-        elif this_fix_attempt > max_fix_attempts:
-            print("ran out of fix attempts")
-            return code, stdout, stderr
-        else:
-            print("try to fix it")
-            new_code = self._fix_code(code, stdout, stderr, error_mesg)
-            return self._run_and_maybe_fix_code(new_code, max_fix_attempts=max_fix_attempts,
-                                                this_fix_attempt=this_fix_attempt+1)
-
-    def _generate_code_critique(
-            self, code: str,
-            biomodel_id: str,
-            analysis_type: str,
-            stdout: str) -> str:
-        plot_files: List[Path] = extract_plot_files(stdout)
-        print(f"plot files: {plot_files}")
-        # plot_bytes = [load_image(f) for f in plot_files]
-        system_prompt = "You are an expert in Python, biochemistry, COPASI, "\
-                        "and biological pathways"
-        request_body = generate_stub_request_body(system_prompt)
-        prompt_part1 = load_prompt("generate_code_critique_part1",
-             question=self._question,
-             biomodel_id=biomodel_id,
-             analysis=analysis_types[analysis_type],
-             code=code)
-        add_user_mesg(request_body, prompt_part1)
-        add_plot_files(request_body, plot_files)
-        self._persist_artifact("gen_code_critique-req-body",
-                               yaml_dump(request_body),
-                               suffix=".yaml")
-        text_output = invoke_model(model_id, request_body)
-        self._persist_artifact("gen_code_critique-resp", text_output)
-        return text_output
-
-    def _evaluate_code_critique(self, code: str, critique: str) -> bool:
-        """
-        Given a critique from a previous inference, return True if
-        the critique is suggesting changes.
-        """
-        agent = Agent(
-            system_prompt="You are an expert in Python, biochemistry, COPASI,"\
-                          " and biological pathways",
-            callback_handler=None,
-            model=model_id
-        )
-        prompt = load_prompt("evaluate_code_critique", critique=critique)
-        self._persist_artifact("eval_code_critique-prompt", prompt)
-        response = agent(prompt, model=model_id)
-        response = str(response)
-        self._persist_artifact("eval_code_critique-resp", response)
-        result = extract_result_block(response)
-        rv = "true" in result.lower()
-        print(f"Code critique means more work is {'' if rv else 'NOT '}required")
-        return rv
-
-    def _implement_code_critique(self, code: str, critique: str) -> str:
-        """
-        Given a critique from a previous inference, use kiro-cli to
-        update the code based on the critique.
-        """
-        task_md = f"""# Task: Implement Code Critique
-
-## General Instructions
-- Only use the `copasi-basico` PyPI package (imported as `from basico import *`)
-- Use `matplotlib` for plotting
-- Use `uuid4` for generating unique filenames
-- Save all plots to: `{self._run_dir}/plots/<guid>.png`
-- For each plot saved, print a line: `Plot generated: <full_path>`
-- Write clean, simple Python code with no duplicated logic
-- The existing code is in `simulation.py` — update it to address the critique below
-
-## Critique to Address
-{critique}
-
-## Output
-Update `simulation.py` to address all issues in the critique above.
-"""
-        sandbox_dir = self._create_sandbox(task_md, code=code)
-        self._persist_artifact("impl_code_critique-task", task_md, suffix=".md")
-        new_code = self._run_kiro_sandbox(sandbox_dir)
-        self._persist_artifact("impl_code_critique-result", new_code)
-        return new_code
-
-    def _generate_final_code(self, code: str, biomodel_id: str,
-                             analysis_type: str) -> Tuple[str, str, str, str]:
-        code, stdout, stderr = self._run_and_maybe_fix_code(code)
-        while critique := self._generate_code_critique(code, biomodel_id,
-                                                       analysis_type, stdout):
-            if not self._evaluate_code_critique(code, critique):
-                return code, stdout, stderr, critique
-            new_code = self._implement_code_critique(code, critique)
-            new_new_code, stdout, stderr = self._run_and_maybe_fix_code(new_code)
-            code = new_new_code
 
     def _generate_summary_critique(
             self, code: str,
@@ -583,19 +494,24 @@ Update `simulation.py` to address all issues in the critique above.
         print(f"Analysis type: {analysis_type}")
         if analysis_type is None or analysis_type.lower().strip() == "none":
             return "I don't have an applicable analysis type; sorry", None
-        initial_code = self._write_copasi_code(biomodel_id, analysis_type)
-        self._persist_artifact("initial-code", initial_code)
-        final_code, stdout, stderr, critique = \
-            self._generate_final_code(initial_code, biomodel_id, analysis_type)
+        code, kiro_notes = self._write_copasi_code(biomodel_id, analysis_type)
+        # kiro-cli has already run and refined the code; the engine runs it once
+        # more itself so the report rests on a run it observed directly.
+        stdout, stderr, error_mesg = self._run_python_code(code)
         self._persist_artifact("final-code", yaml_dump({
-            "code": final_code,
+            "code": code,
             "stdout": stdout,
             "stderr": stderr,
-            "critique": critique
+            "error_mesg": error_mesg,
+            "kiro_notes": kiro_notes
         }), suffix=".yaml")
+        if error_mesg.strip():
+            raise RuntimeError(
+                f"Final simulation from kiro-cli failed: {error_mesg}. "
+                f"stderr: {(stderr or '')[-1000:]}")
         plot_files: List[Path] = extract_plot_files(stdout)
         print(f"plot files: {plot_files}")
         return self._generate_final_summary(
             biomodel_id, analysis_type,
-            final_code, stdout, stderr, plot_files)
+            code, stdout, stderr, plot_files)
 

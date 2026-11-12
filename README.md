@@ -33,11 +33,12 @@ In particular, we show how to build a
 that answers natural language questions about the kinetics of biological
 pathways by designing, building, and executing [COPASI](https://copasi.org)
 simulations. The research agent uses a large language model (LLM) to select
-appropriate [BioModels](https://www.biomodels.org) models, and both an LLM and
-[kiro-cli](https://kiro.dev/cli/) to generate, critique, and refine COPASI
-simulation code. They system then executes this simulation and then uses a large
-multimodal model (LMM) to convert the results of the simulation (both textual
-outputs and plots) into a human-readable research report.
+appropriate [BioModels](https://www.biomodels.org) models, and a single
+[kiro-cli](https://kiro.dev/cli/) session to write, run, fix, critique, and
+refine COPASI simulation code. The system then executes the final simulation
+itself and uses a large multimodal model (LMM) to convert the results of the
+simulation (both textual outputs and plots) into a human-readable research
+report.
 
 
 ## Background 
@@ -86,11 +87,12 @@ based on the kinetics of biochemical pathways. Rather than relying solely on an
 LLM to generate answers (which risks hallucinations), the system uses a hybrid
 approach:
 
-1. kiro-cli generates, critiques and fixes Python code that
-builds a simulation that answers the question.
+1. kiro-cli writes Python code that builds a simulation to answer the
+question, runs it, fixes it, critiques its outputs (including the plots), and
+refines it until it answers the question.
 
-2. the generated Python code is executed and we gather up its outputs (stdout,
-stderr, generated plots).
+2. the engine executes the final Python code itself and gathers up its outputs
+(stdout, stderr, generated plots).
 
 3. an LMM inference analyzes the outputs (including the plots) to produce a
 summary report.
@@ -120,69 +122,54 @@ This framework has the following main components:
    [BioModels](https://www.biomodels.org) models. If no model is appropriate,
    then the system exits and doesn’t generate a summary report.
 
-2. An LLM inference determines which model is most appropriate for this
-   question. The system has a database of analysis types and a short description
-   of each. Examples of analysis types are a knock-out analysis and a
-   sensitivity analysis. If no analysis type is appropriate, then the system
+2. An LLM inference determines which analysis type is most appropriate for
+   this question. The system has a database of analysis types and a short
+   description of each. Examples of analysis types are a knock-out analysis and
+   a sensitivity analysis. If no analysis type is appropriate, then the system
    exits.
 
-3. Kiro-cli generates the first draft of a Python program that builds and runs a
-simulation to answer the given question. The LLM is instructed to generate a
-program whose output (stdout) is informative and to also generate useful plots
-(e.g. of a species concentration against time).
+3. A single kiro-cli session builds the simulation. It is given the question,
+   the chosen model and analysis type, example code, and a workflow (in
+   `task-templates/write-copasi-code.md`). Within that one session it:
+   - writes a Python program that uses the COPASI Python bindings
+     (`copasi-basico`) to build and run a simulation, with informative stdout
+     and useful plots (e.g. of a species concentration against time);
+   - runs the program and fixes low-level problems such as stack traces or a
+     non-zero exit code (up to 10 fix attempts);
+   - critiques the working program and its outputs (stdout and every plot)
+     against the question: is it using the right model, clamping the right
+     species, and answering the question with the chosen analysis?
+   - updates the program to address its critique and repeats (up to 5 critique
+     rounds);
+   - writes its final critique, including remaining limitations, to `NOTES.md`.
 
-4. A Python virtual machine (along with Python bindings for the COPASI [42]
-biochemical kinetics simulation) to execute the given Python code. The outputs
-of the execution (stdout, stderr, generated plot files) are retrieved for use by
-later steps.
+4. The engine runs the final program itself, so the report rests on a run the
+   engine observed directly rather than on kiro-cli's account of it. The outputs
+   (stdout, stderr, generated plot files) are kept for the later steps. If this
+   run fails, the system stops without writing a report.
 
-5. If necessary (based on the outputs from step 4), an LLM inference
-fixes the Python code (given stdout, stderr). This step focusses on low level
-issues where the program either generates a stack backtrace or a non-zero exit
-code. In later steps, we will see a critique that is also generated: the
-critique is different in that focuses on what the program does, higher-level
-issues, rather than whether it executes without errors.
+5. An LMM generates a summary report from the stdout of the final run along
+   with its plots (such as plots of species concentration vs. time). The system
+   uses an LMM, rather than an LLM, so it can analyze the plots.
 
-6. An LMM (Opus 4.6) inference critiques the Python code and its outputs
-   (stdout, stderr, plots) with respect to the given question. (It uses an LMM,
-   rather than an LLM, to analyze any plots that are generated.) The critique is
-   different from the above code fixing: code fixing is for fixing lower-level
-   errors in the code (e.g., stack traces); the critique assumes that the code
-   works and focusses more on whether it usefully answers the original question.
+6. The (markdown) report is critiqued relative to the original question, the
+   simulation code and the simulation outputs (stdout, plots): does the summary
+   accurately summarize the simulation that was actually run?
 
-7. An LLM inference categorizes a critique as either “needs more work” or
-   “doesn’t need more work”. This indicates whether the system is finished
-   (“doesn’t need more work”) or if it needs to keep iterating and improving
-   this code (“needs more work”).
+7. An LLM inference categorizes the critique as “needs work” or “doesn’t need
+   work”.
 
-8. Kiro-cli takes the critique and updates the Python code based on the
-   suggested improvements in the critique.
-
-9. Finally, when the system has produced code that doesn’t need fixing and whose
-   critique suggests no more work, it uses an LMM to generate a summary HTML
-   report. This report is based on the stdout of the running code along with any
-   generated plots (such as plots of species concentration vs. Time). The system
-   uses an LMM, rather than an LLM, to analyze plots that are generated by the
-   simulation.
-
-10. The (markdown) report produced from the previous step is critiqued relative
-    to the original question, the simulation code and the simulation outputs
-    (stdout, plots): does the summary accurately summarize the actual simulation
-    that was run?
-
-11. Next an LLM inference categorizes the critique as “needs work”/”doesn’t need
-    work” (this is similar to step 7).
-
-12. If the previous step indicates that the current summary report needs work,
-    then we implement the improvements detailed in the critique. 
+8. If the report needs work, an LLM implements the improvements detailed in the
+   critique, and steps 6-8 repeat (up to 5 rounds).
 
 ## Detailed architecture
 
 The application has three layers:
 
 - **Engine** (`engine.py`, `utils.py`) — The core research pipeline. Uses
-  Strands Agents SDK with Claude (via Amazon Bedrock) to orchestrate multi-step
-  LLM reasoning, code generation, execution, and report writing.
+  Strands Agents SDK with Claude (via Amazon Bedrock) for model and analysis
+  selection and report writing, and drives kiro-cli in headless mode for
+  simulation code generation, execution, and refinement.
 - **Backend** (`backend/`) — A FastAPI server that wraps the engine, emitting
   structured JSON events over Server-Sent Events (SSE) so the frontend can show
   real-time progress.
@@ -198,6 +185,9 @@ The application has three layers:
 ├── curated-models.yaml       # Available BioModels models
 ├── analysis-types.yaml       # Supported analysis types
 ├── example-code.yaml         # Example COPASI code per analysis type
+├── task-templates/
+│   └── write-copasi-code.md  # Task and workflow handed to kiro-cli
+├── tests/                    # pytest suite (kiro-cli replaced by a fake)
 ├── requirements.txt          # Python dependencies
 ├── pyproject.toml            # uv project config
 ├── amplify.yml               # AWS Amplify build spec
@@ -290,20 +280,58 @@ For detailed architecture diagrams and component descriptions, see [architecture
 3. The pipeline:
    - Selects a BioModels model via LLM
    - Chooses an analysis type via LLM
-   - Generates COPASI/Python simulation code via LLM
-   - Executes the code, auto-fixing errors (up to 10 attempts)
-   - Iteratively critiques and improves the code
+   - Runs one kiro-cli session that writes, runs, fixes, critiques and refines
+     the COPASI/Python simulation code
+   - Runs the final simulation itself
    - Generates a markdown summary report
    - Iteratively critiques and improves the report
 4. Each step emits structured events streamed to the frontend via SSE
 5. The final HTML report renders in the bottom panel with tables, images, and collapsible sections
 
+Each run's artifacts are written to `runs/<run_id>/`. The kiro-cli session works
+in `runs/<run_id>/<n>-sandbox/` (its `TASK.md`, `simulation.py`, `NOTES.md` and
+trial plots); the plots used in the report come from the engine's final run and
+are saved in `runs/<run_id>/plots/`.
+
 ## Configuration
 
 - `curated-models.yaml` — BioModels IDs and descriptions available for selection
 - `analysis-types.yaml` — Analysis types the agent can perform
-- `prompts.yaml` — All LLM prompt templates
-- `engine.py` constants: `model_id`, `BUCKET`, `CLOUDFRONT_BASE`
+- `prompts.yaml` — LLM prompt templates for model/analysis selection and the report
+- `task-templates/write-copasi-code.md` — The task and workflow given to kiro-cli
+- `engine.py` constants: `model_id`, `BUCKET`, `CLOUDFRONT_BASE`,
+  `MAX_FIX_ATTEMPTS`, `MAX_CODE_CRITIQUE_ITERATIONS`
+- `KIRO_TIMEOUT_SECS` environment variable — Time limit for the kiro-cli session
+  (default 1800)
+
+Generated simulations save their plots to the directory in the `PLOTS_DIR`
+environment variable, which the engine sets for every run.
+
+## Testing
+
+```bash
+uv run --with pytest pytest tests
+```
+
+The tests replace kiro-cli with a fake, so they need neither kiro-cli nor AWS
+access. They check the task given to kiro-cli, how its output is read back, and
+the engine's final run of the simulation.
+
+## Troubleshooting
+
+**`kiro-cli (exit code ...) did not produce simulation.py`** — kiro-cli could not
+run or exited early. Check that `kiro-cli` is on `PATH` and that `KIRO_API_KEY`
+is set (or that you are logged in with `kiro-cli login`). Its full output is in
+`runs/<run_id>/*_kiro-cli-stdout.txt` and `*_kiro-cli-stderr.txt`.
+
+**`[kiro-cli timed out after 1800s]` in the kiro-cli stderr artifact** — the
+session ran out of time. The engine still uses the latest `simulation.py`. For
+slow models, raise `KIRO_TIMEOUT_SECS`.
+
+**`Final simulation from kiro-cli failed: ...`** — kiro-cli finished, but the
+engine's own run of `simulation.py` exited non-zero, so no report was written.
+Read `runs/<run_id>/<n>-sandbox/NOTES.md` and the `*_run-python-code.yaml`
+artifact for the error.
 
 ## Screenshots
 

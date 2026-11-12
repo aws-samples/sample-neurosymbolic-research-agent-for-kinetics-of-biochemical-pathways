@@ -193,12 +193,13 @@ def yaml_dump(obj) -> str:
                      default_flow_style=False, width=float('inf')).strip()
 
 
-def run_python_code(code_string: str):
+def run_python_code(code_string: str, extra_env: Optional[dict] = None):
     """
     Runs a string of Python code in a new process and captures stdout/stderr.
 
     The code is written to a temporary file and executed via the Python
     interpreter to avoid command injection risks from passing code via -c.
+    `extra_env` is merged into the child's environment (e.g. PLOTS_DIR).
     """
     import tempfile
 
@@ -223,6 +224,7 @@ def run_python_code(code_string: str):
             text=True,
             check=True,
             shell=False,
+            env={**os.environ, **(extra_env or {})},
         )
         return result.stdout, result.stderr, "", time.time() - start_time
     except subprocess.CalledProcessError as e:

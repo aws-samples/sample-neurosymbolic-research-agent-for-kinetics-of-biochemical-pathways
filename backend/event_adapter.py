@@ -62,17 +62,19 @@ class InstrumentedReportGenerator:
 
             def _write_copasi_code(self, biomodels_id: str, analysis_type: str):
                 adapter._emit_event("stage_start", stage="write_copasi_code",
-                                    message="Generating COPASI simulation code...")
-                result = super()._write_copasi_code(biomodels_id, analysis_type)
+                                    message="kiro-cli is writing, running and refining "
+                                            "the COPASI simulation...")
+                code, notes = super()._write_copasi_code(biomodels_id, analysis_type)
                 adapter._emit_event("stage_complete", stage="write_copasi_code",
-                                    message="Code generated",
-                                    result_summary=str(result)[:200] if result else "")
-                return result
+                                    message="Simulation written and refined by kiro-cli",
+                                    result_summary=notes)
+                return code, notes
 
             def _run_python_code(self, code: str) -> Tuple[str, str, str]:
                 adapter._emit_event("stage_start", stage="run_code",
                                     message="Executing Python code...")
-                stdout, stderr, error_mesg, duration = run_python_code(code)
+                stdout, stderr, error_mesg, duration = run_python_code(
+                    code, extra_env=self._plots_env())
                 # Persist artifact like the parent does
                 self._persist_artifact("run-python-code", yaml_dump({
                     "stdout": stdout,
@@ -91,67 +93,6 @@ class InstrumentedReportGenerator:
                                     result_summary=f"duration={duration:.2f}s"
                                     + (f" error={error_mesg[:100]}" if error_mesg and error_mesg.strip() else ""))
                 return stdout, stderr, error_mesg
-
-            def _fix_code(self, code: str, stdout: str, stderr: str,
-                          error_mesg: str) -> str:
-                adapter._emit_event("stage_start", stage="fix_code",
-                                    message="Fixing code...")
-                result = super()._fix_code(code, stdout, stderr, error_mesg)
-                adapter._emit_event("stage_complete", stage="fix_code",
-                                    message="Code fix generated",
-                                    result_summary=str(result)[:200] if result else "")
-                return result
-
-            def _run_and_maybe_fix_code(self, code: str,
-                                        max_fix_attempts: int = 10,
-                                        this_fix_attempt: int = 0):
-                if this_fix_attempt > 0:
-                    adapter._emit_event("code_fix", stage="fix_code",
-                                        attempt_number=this_fix_attempt,
-                                        max_attempts=max_fix_attempts,
-                                        message=f"Fix attempt {this_fix_attempt}/{max_fix_attempts}")
-                return super()._run_and_maybe_fix_code(
-                    code, max_fix_attempts=max_fix_attempts,
-                    this_fix_attempt=this_fix_attempt)
-
-            def _generate_code_critique(self, code: str, biomodel_id: str,
-                                        analysis_type: str, stdout: str) -> str:
-                adapter._emit_event("stage_start", stage="code_critique",
-                                    message="Generating code critique...")
-                result = super()._generate_code_critique(
-                    code, biomodel_id, analysis_type, stdout)
-                adapter._emit_event("stage_complete", stage="code_critique",
-                                    message="Code critique generated",
-                                    result_summary=str(result) if result else "")
-                return result
-
-            def _evaluate_code_critique(self, code: str, critique: str) -> bool:
-                adapter._emit_event("stage_start", stage="evaluate_code_critique",
-                                    message="Evaluating code critique...")
-                result = super()._evaluate_code_critique(code, critique)
-                adapter._emit_event("stage_complete", stage="evaluate_code_critique",
-                                    message="Code critique evaluated",
-                                    result_summary=f"needs_changes={result}")
-                return result
-
-            def _implement_code_critique(self, code: str, critique: str) -> str:
-                adapter._emit_event("stage_start", stage="implement_code_critique",
-                                    message="Implementing code critique...")
-                result = super()._implement_code_critique(code, critique)
-                adapter._emit_event("stage_complete", stage="implement_code_critique",
-                                    message="Code critique implemented",
-                                    result_summary=str(result) if result else "")
-                return result
-
-            def _generate_final_code(self, code: str, biomodel_id: str,
-                                     analysis_type: str):
-                adapter._emit_event("stage_start", stage="generate_final_code",
-                                    message="Generating final code...")
-                result = super()._generate_final_code(
-                    code, biomodel_id, analysis_type)
-                adapter._emit_event("stage_complete", stage="generate_final_code",
-                                    message="Final code generated")
-                return result
 
             def _summarize_result(self, biomodel_id: str, analysis_type: str,
                                   code: str, stdout: str, stderr: str,

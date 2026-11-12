@@ -18,12 +18,8 @@ graph TB
     subgraph Engine["Research Pipeline"]
         CM[Choose Model]
         CA[Choose Analysis Type]
-        WC[Write Code<br/>via kiro-cli]
-        RC[Run Code]
-        FC[Fix Code]
-        CC[Code Critique]
-        IC[Implement Critique<br/>via kiro-cli]
-        GFC[Generate Final Code Loop]
+        WC[Write, Run, Fix, Critique<br/>and Refine Code<br/>one kiro-cli session]
+        RC[Final Run of Code]
         SR[Summarize Result]
         SC[Summary Critique]
         IS[Implement Summary Critique]
@@ -46,13 +42,8 @@ graph TB
     IRG --> CM
     IRG --> CA
     IRG --> WC
-    IRG --> GFC
+    IRG --> RC
     IRG --> GFS
-
-    GFC --> RC
-    GFC --> FC
-    GFC --> CC
-    GFC --> IC
 
     GFS --> SR
     GFS --> SC
@@ -60,13 +51,11 @@ graph TB
 
     CM -->|Strands Agent| Bedrock
     CA -->|Strands Agent| Bedrock
-    CC -->|Bedrock API| Bedrock
+    SR -->|Bedrock API| Bedrock
     SC -->|Strands Agent| Bedrock
-    FC -->|Strands Agent| Bedrock
     IS -->|Strands Agent| Bedrock
 
     WC -->|subprocess| KiroCLI
-    IC -->|subprocess| KiroCLI
 
     SR -->|upload plots| S3
     S3 --> CF
@@ -95,27 +84,19 @@ sequenceDiagram
     E->>LLM: Choose analysis type
     E-->>F: SSE: stage_start/complete (choose_analysis_type)
 
-    Note over E: Phase 2: Code Generation (kiro-cli)
+    Note over E: Phase 2: Simulation (one kiro-cli session)
     E->>K: Create sandbox + TASK.md
-    K->>K: Generate simulation.py
+    loop Inside kiro-cli, until its critique passes
+        K->>K: Write / update simulation.py
+        K->>K: Run it, fix errors
+        K->>K: Critique stdout + plots
+    end
+    K->>K: Write NOTES.md (final critique)
     E-->>F: SSE: stage_start/complete (write_copasi_code)
 
-    Note over E: Phase 3: Code Execution & Refinement Loop
-    loop Until code passes critique
-        E->>E: Run simulation.py
-        E-->>F: SSE: code_execution (stdout/stderr)
-        alt Code has errors
-            E->>LLM: Fix code
-            E-->>F: SSE: code_fix
-        end
-        E->>LLM: Critique code
-        E-->>F: SSE: stage_complete (code_critique)
-        alt Critique requires changes
-            E->>K: Create sandbox + TASK.md with critique
-            K->>K: Update simulation.py
-            E-->>F: SSE: stage_complete (implement_code_critique)
-        end
-    end
+    Note over E: Phase 3: Engine's final run
+    E->>E: Run simulation.py
+    E-->>F: SSE: code_execution (stdout/stderr)
 
     Note over E: Phase 4: Report Generation & Refinement Loop
     E->>LLM: Summarize results + plots
@@ -155,26 +136,30 @@ sequenceDiagram
 |------------|-------------|------------|
 | `stage_start` | Pipeline stage begins | `stage`, `message` |
 | `stage_complete` | Pipeline stage finishes | `stage`, `message`, `result_summary` |
-| `code_execution` | Python code runs | `code`, `stdout`, `stderr`, `error_message`, `duration_secs` |
-| `code_fix` | Fix attempt starts | `attempt_number`, `max_attempts` |
+| `code_execution` | The engine runs the final simulation | `code`, `stdout`, `stderr`, `error_message`, `duration_secs` |
 | `run_complete` | Pipeline succeeds | `report_html`, `report_markdown` |
 | `run_error` | Pipeline fails | `error_type`, `error_message` |
 
 ## Sandbox Pattern (kiro-cli)
 
-For code generation and critique implementation, the engine creates numbered sandbox directories:
+For simulation code, the engine creates one numbered sandbox directory and runs
+a single kiro-cli session in it:
 
 ```
 runs/{run_id}/
-├── 3-sandbox/
-│   ├── TASK.md          # Instructions for kiro-cli
-│   └── simulation.py    # Generated/updated code
-├── 4_kiro-cli-stdout.txt
-├── 5_kiro-cli-stderr.txt
-├── 15-sandbox/
-│   ├── TASK.md          # Includes critique to address
-│   └── simulation.py    # Updated code
+├── 0-sandbox/
+│   ├── TASK.md          # Task + write/run/fix/critique workflow for kiro-cli
+│   ├── simulation.py    # Final simulation code
+│   ├── NOTES.md         # kiro-cli's final critique and limitations
+│   └── plots/           # Plots from kiro-cli's trial runs
+├── 2_kiro-cli-stdout.txt
+├── 3_kiro-cli-stderr.txt
+├── plots/               # Plots from the engine's final run (used in the report)
 └── ...
 ```
 
-`kiro-cli` runs in headless mode (`--no-interactive --trust-all-tools`) within the sandbox directory, reads `TASK.md`, and writes/updates `simulation.py`.
+`kiro-cli` runs in headless mode (`--no-interactive --trust-all-tools`) within
+the sandbox directory, reads `TASK.md`, and runs the simulation with the
+engine's Python interpreter. Simulations save plots to the directory in the
+`PLOTS_DIR` environment variable: kiro-cli's trial runs use `<sandbox>/plots`,
+and the engine's final run uses `runs/{run_id}/plots`.

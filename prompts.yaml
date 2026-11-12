@@ -1,61 +1,3 @@
-implement_code_critique: |
-    I want you to take some code and a critique of that code and to return a
-    modified version of the code that addresses all of the issues in the critique.
-
-    <<<<<python
-    {code}
-    >>>>>python
-
-    ```critique
-    {critique}
-    ```
-
-    You must return your answer like this:
-
-    ```result
-    ...
-    ```
-evaluate_code_critique: |
-    I want you to take a critique of some code and return True if the critique
-    raises issues that need addressing. If the critique is some version of
-    "everything looks ok" then return False
-
-    You must return your answer like this:
-
-    ```result
-    True/False
-    ```
-
-    Here is the critique:
-    
-    {critique}
-generate_code_critique_part1: |
-    I want you to critique some code. In particular I want you to focus on whether this code
-    answers this question:
-
-    ```question
-    {question}
-    ```
-
-    You should make sure that it's using the correct biomodel ({biomodel_id}) and
-    if it is clamping a species, then it's clamping the right one. Also, make
-    sure the code is as simple with no duplicated code.
-    
-    To answer this question we are doing the following analysis:
-
-    ```analysis
-    {analysis}
-    ```
-
-    Here is the code: 
-    
-    <<<<<python
-    {code}
-    >>>>>python
-generate_code_critique_part2: |
-    Does this code faithfully answer this question via that kind of analysis? If it doesn't, list
-    EXACTLY the changes that should be made to the code to improve it. 
-
 generate_summary_critique_opening: |
     I want you to critique a summary report (in MarkDown format). 
     In particular I want you to focus on whether this summary acheives the following goals:
@@ -153,36 +95,6 @@ choose_model: |
     ```result
     None
     ```
-fix_code: |
-    I tried to run the following code:
-    
-    <<<<<python
-    {code}
-    >>>>>python
-    
-    and I got the following on stdout:
-    
-    ```stdout
-    {stdout}
-    ```
-    
-    and I got this on stderr:
-    
-    ```stderr
-    {stderr}
-    ```
-    
-    and I got the following error message:
-    
-    ```error_message
-    {error_mesg}
-    ```
-    
-    Fix this code and return the fixed code like this:
-    
-    ```result
-    ...the fixed python code...
-    ```
 summarize_result_part1: |
     I will soon ask you to generate a concise markdown report that summarizes the following analysis.
 
@@ -250,35 +162,6 @@ summarize_result_part2: |
     
     ```result
     ...
-    ```
-write_copasi_code: |
-    Given the following question:
-    
-    ```
-    {question}
-    ```
-    
-    I want you to generate Python code using the copasi-basico package to 
-    answer this question. You must use the biomodels model '{biomodels_id}'
-    and do the following analysis:
-    
-    ```
-    {this_analysis_desc}
-    ```
-    
-    If you generate plots, then you must also save them to a file in 
-    /home/ec2-user/SageMaker/runs/{run_id}/plots/<guid>.png.
-    So that I can later get those files, for each file you generate print a
-    line to stdout:
-    
-        Plot generated: /home/...
-
-    {example_code}
-    
-    Return your python code like this:
-    
-    ```result
-    ...your python code...
     ```
 choose_analysis_type: |
     Given the following question:
