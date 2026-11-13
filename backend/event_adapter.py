@@ -146,7 +146,9 @@ class InstrumentedReportGenerator:
                                     message="Final summary generated")
                 return result
 
-        self._generator = _Instrumented(question)
+        # Share the adapter's run ID so SSE events, the run folder and the
+        # report's plot URLs all use the same ID.
+        self._generator = _Instrumented(question, run_id=run_id)
 
     def _emit_event(self, event_type: str, **kwargs) -> None:
         """Create an Event and put it on the async queue (thread-safe)."""

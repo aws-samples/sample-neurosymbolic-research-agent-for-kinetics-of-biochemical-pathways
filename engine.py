@@ -83,9 +83,12 @@ class ReportGenerator:
     Keeps context required to, for e.g., persist artifacts easily
     """
 
-    def __init__(self, question: str):
+    def __init__(self, question: str, run_id: Optional[str] = None):
+        """`run_id` lets a caller (the backend) use its own ID for this run, so
+        the ID it reports matches the run folder and plot URLs. It must be a
+        UUID, since it becomes a directory name; a new one is made if omitted."""
         self._question = question
-        self._run_id = str(uuid.uuid4())
+        self._run_id = str(uuid.UUID(run_id)) if run_id else str(uuid.uuid4())
         self._run_dir: Path = RUNS_DIR / self._run_id
         self._run_dir.mkdir(parents=True, exist_ok=True)
         print(f"run dir: {str(self._run_dir)}")
