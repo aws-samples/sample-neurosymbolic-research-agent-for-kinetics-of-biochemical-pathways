@@ -238,9 +238,10 @@ def run_python_code(code_string: str, extra_env: Optional[dict] = None):
 
 
 def remove_image(obj):
+    """Copy of obj with image payloads ("data" base64 or "bytes") elided."""
     if isinstance(obj, dict):
         return {
-            k: "elided" if k == "data" else remove_image(v)
+            k: "elided" if k in ("data", "bytes") else remove_image(v)
             for k, v in obj.items()
         }
     elif isinstance(obj, list):

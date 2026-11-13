@@ -1,24 +1,18 @@
 import os, json, subprocess, sys, re, time, uuid
+import urllib.request
 from pathlib import Path
 from typing import List, Tuple, Optional
 from utils import (
     load_prompt, load_yaml, strip, extract_result_block,
-    encode_image, load_example_code, run_python_code, yaml_dump,
-    plot_files_2_content_blocks, add_plot_files, markdown_2_html,
+    load_example_code, run_python_code, yaml_dump,
+    add_plot_files, markdown_2_html,
     invoke_model, generate_stub_request_body, load_image,
-    save_image_to_s3, shorten_long_strs, print_multiline,
-    extract_markdown_images, add_user_mesg, add_content_blocks,
-    encode_image_from_URL
+    save_image_to_s3, extract_markdown_images, add_user_mesg,
+    remove_image
 )
 
-import boto3
-import markdown
-from IPython.display import display, HTML
 from strands import Agent
-from strands.tools.mcp import MCPClient
-from strands.hooks.events import BeforeToolCallEvent, AfterToolCallEvent
 from strands.handlers.callback_handler import PrintingCallbackHandler
-from mcp import stdio_client, StdioServerParameters
 
 model_id = "global.anthropic.claude-opus-4-6-v1"
 RUNS_DIR: Path = Path(__file__).resolve().parent / "runs"
@@ -35,14 +29,7 @@ PLOTS_BASE_URL_TEMPLATE = os.environ.get("PLOTS_BASE_URL", "http://localhost:800
 KIRO_TIMEOUT_SECS = int(os.environ.get("KIRO_TIMEOUT_SECS", "1800"))
 MAX_FIX_ATTEMPTS = 10
 MAX_CODE_CRITIQUE_ITERATIONS = 5
-
-# Create MCP client with stdio transport
-linkinator_mcp_client = MCPClient(lambda: stdio_client(
-    StdioServerParameters(
-        command="npx",
-        args=["linkinator-mcp"]
-    )
-))
+APPENDICES_HEADING = "## Appendices"
 
 curated_models = load_yaml(Path.cwd() / "curated-models.yaml")
 print(f"curated_models: {curated_models.keys()}")
@@ -264,6 +251,23 @@ class ReportGenerator:
         print(f"Python execution took {duration:.2f} secs")
         return stdout, stderr, error_mesg
 
+    def _check_image_link(self, url: str) -> bool:
+        """True if an inline image link in the report resolves to an image.
+
+        Links under this run's plot base URL are checked against the plot
+        files on disk (which also covers PLOTS_BUCKET uploads, keyed by the
+        same file name); any other link is fetched over HTTP.
+        """
+        if url.startswith(self._plots_base_url):
+            name = url[len(self._plots_base_url):]
+            return "/" not in name and (self._run_dir / "plots" / name).is_file()
+        try:
+            with urllib.request.urlopen(url, timeout=10) as resp:  # nosec: report links only
+                return resp.status == 200 and \
+                    resp.headers.get_content_type().startswith("image/")
+        except Exception:
+            return False
+
     def _generate_summary_critique(
             self, code: str,
             stdout: str,
@@ -271,9 +275,9 @@ class ReportGenerator:
             report_md: str) -> str:
         """
         We ask an LMM to generate a critique of the markdown report that was
-        just generated.
-        The main complication here is dealing with inline image links that point
-        to plots in s3. We extract those and put them in as separate messages.
+        just generated. The critic gets the plots as images, plus the result
+        of the engine's own check of every inline image link in the report
+        (the critic has no tools, so it cannot check links itself).
         """
         system_prompt = "You are an expert in Python, biochemistry, COPASI, "\
                         "and biological pathways"
@@ -285,71 +289,38 @@ class ReportGenerator:
             model=model_id
         )
 
-        def tool_hook(event: BeforeToolCallEvent):
-            print("--- TOOL CALL INITIATED ---")
-            # print(f"event: {event}")
-            print(f"event.selected_tool: {event.selected_tool}")
-            # print(f"event.invocation_state: {event.invocation_state}")
-            print(f"Name: {event.tool_use['name']}")
-            print(f"Input: {event.tool_use['input']}")
-            print("---------------------------")
+        md_images = extract_markdown_images(report_md)
+        if md_images:
+            link_check = "\n".join(
+                f"- `{url}` (alt text '{alt_text}'): "
+                + ("loads as an image" if self._check_image_link(url)
+                   else "BROKEN: does not load as an image")
+                for alt_text, url in md_images)
+        else:
+            link_check = "(The report contains no inline image links.)"
 
-        agent.add_hook(tool_hook)
-
-        def tool_hook(event: AfterToolCallEvent):
-            print("--- TOOL CALL FINISHED ---")
-            print(f"Name: {event.tool_use['name']}")
-            print(f"Input: {event.tool_use['input']}")
-            print(f"Result: {event.result}")
-            print("---------------------------")
-
-        agent.add_hook(tool_hook)
         prompt1 = load_prompt("generate_summary_critique_opening",
              question=self._question.strip(),
              analysis=analysis_types[analysis_type].strip(),
              code=code.strip(), stdout=stdout.strip(),
+             link_check=link_check,
              report_md=report_md.strip())
 
-        message = [{"text": prompt1}]
-        plot_files: List[Path] = extract_plot_files(stdout)
+        content: List[dict] = [{"text": prompt1}]
+        plot_files: List[Path] = [p for p in extract_plot_files(stdout) if p.is_file()]
         print(f"plot files: {plot_files}")
         if plot_files:
-            if len(plot_files) == 1:
-                prompt = "\nThe simulation also generated 1 plot:\n"
-            else:
-                prompt = f"\nThe simulation also generated {len(plot_files):,} plots:"
-            message += [{"text": prompt},
-                        *plot_files_2_content_blocks(plot_files)]
-        md_images = extract_markdown_images(report_md)
-        md_images_enc = [(alt_text, encode_image_from_URL(URL))
-                         for alt_text, URL in md_images]
-        # filter out inline images that point to non-existent URLs
-        md_images_enc = [x for x in md_images_enc if x[1]]
-        if md_images_enc:
-            if len(md_images_enc) == 1:
-                prompt = "\nThe simulation also generated 1 inline image:\n"
-            else:
-                prompt = f"\nThe simulation also generated {len(md_images_enc):,} inline images:"
-            blocks = [
-                (f"Inline image #{i,:} has alt_text of '{alt_text}':", image_block)
-                for (i, ((alt_text, _), image_block)) in \
-                     enumerate(zip(md_images_enc,
-                                   plot_files_2_content_blocks(plot_files)))
-            ]
-            message += [{"text": prompt}, *blocks]
-
-        message += [{"text": "\n" + load_prompt("generate_summary_critique_closing")}]
+            content.append({"text": f"The simulation generated {len(plot_files):,} "
+                                    f"plot(s), shown below in order:"})
+            for path in plot_files:
+                content.append({"text": f"Plot file: {path.name}"})
+                content.append({"image": {"format": "png",
+                                          "source": {"bytes": load_image(path)}}})
+        content.append({"text": load_prompt("generate_summary_critique_closing")})
         self._persist_artifact("gen_sum_critique-message",
-                               yaml_dump(message),
+                               yaml_dump(remove_image(content)),
                                suffix=".yaml")
-        # Strands SDK expects str or list[ContentBlock] — join all text parts
-        # into a single string prompt (images are referenced by URL in the
-        # markdown report, and the agent can use linkinator to verify them)
-        prompt_str = "\n".join(
-            m["text"] for m in message
-            if isinstance(m, dict) and "text" in m
-        )
-        text_output = str(agent(prompt_str))
+        text_output = str(agent(content))
         self._persist_artifact("gen_sum_critique-resp", text_output)
         return text_output
 
@@ -404,6 +375,7 @@ class ReportGenerator:
         report_md = self._summarize_result(
             biomodel_id, analysis_type,
             code, stdout, stderr, plot_files)
+        appendices = self._build_appendices(code, stdout, stderr, plot_files)
         md_path = self._persist_artifact("report", str(report_md), suffix=".md")
         report_html = markdown_2_html(report_md)
         html_path = self._persist_artifact("report", str(report_html.data),
@@ -418,7 +390,8 @@ class ReportGenerator:
             if not self._evaluate_summary_critique(report_md, critique):
                 print("Finished — critique found no issues")
                 break
-            report_md = self._implement_summary_critique(report_md, critique)
+            report_md = self._attach_appendices(
+                self._implement_summary_critique(report_md, critique), appendices)
             md_path = self._persist_artifact("report", str(report_md), suffix=".md")
             report_html = markdown_2_html(report_md)
             html_path = self._persist_artifact("report", str(report_html.data),
@@ -447,29 +420,41 @@ class ReportGenerator:
                                suffix=".yaml")
         text_output = invoke_model(model_id, request_body)
         self._persist_artifact("sum-result-resp", text_output)
-        report_md = extract_result_block(text_output)
-        # print_multiline("result_md> ", result_md)
-        report_md += "\n## Appendices\n"
-        report_md += load_prompt("summarize_result_source_code", code=code)
-        report_md += load_prompt("summarize_result_stdout", stdout=stdout)
-        if stderr is not None and stderr.strip() != "":
-            report_md += load_prompt("summarize_result_stderr", stderr=stderr)
-        cloudfront_keys = []
-        plot_bytes = [load_image(path) for path in plot_files]
-        for p_bytes, file_name in zip(plot_bytes, plot_files):
-            cloudfront_key = str(file_name).split("/")[-1]
-            if PLOTS_BUCKET:
+        report_body = extract_result_block(text_output)
+        if PLOTS_BUCKET:
+            for path in plot_files:
                 try:
-                    save_image_to_s3(p_bytes, PLOTS_BUCKET, "plots/" + cloudfront_key)
+                    save_image_to_s3(load_image(path), PLOTS_BUCKET, "plots/" + path.name)
                 except Exception as ex:
                     print(f"WARNING: S3 upload to {PLOTS_BUCKET} failed; plot links "
                           f"under {self._plots_base_url} may not resolve: {ex}")
-            cloudfront_keys.append(cloudfront_key)
-        for i, cloudfront_key in enumerate(cloudfront_keys):
-            report_md += load_prompt("summarize_result_one_plot", i=i,
-                                     src=f"{self._plots_base_url}{cloudfront_key}")
-        report_md = self._post_fix_result_md(report_md)
-        return report_md
+        return self._attach_appendices(
+            self._post_fix_result_md(report_body),
+            self._build_appendices(code, stdout, stderr, plot_files))
+
+    def _build_appendices(self, code: str, stdout: str, stderr: str,
+                          plot_files: List[Path]) -> str:
+        """The report's Appendices: source code, stdout, stderr and plots.
+
+        Built by the engine, never by an LLM, so the critique loop cannot
+        drop or alter them.
+        """
+        appendices = APPENDICES_HEADING + "\n"
+        appendices += load_prompt("summarize_result_source_code", code=code)
+        appendices += load_prompt("summarize_result_stdout", stdout=stdout)
+        if stderr is not None and stderr.strip() != "":
+            appendices += load_prompt("summarize_result_stderr", stderr=stderr)
+        for i, path in enumerate(plot_files):
+            appendices += load_prompt("summarize_result_one_plot", i=i,
+                                      src=f"{self._plots_base_url}{path.name}")
+        return appendices
+
+    @staticmethod
+    def _attach_appendices(report_md: str, appendices: str) -> str:
+        """Replace whatever follows the Appendices heading with `appendices`."""
+        body = re.split(rf"^{re.escape(APPENDICES_HEADING)}\s*$", report_md,
+                        maxsplit=1, flags=re.MULTILINE)[0]
+        return body.rstrip() + "\n\n" + appendices
 
     def _replace_backticks(self, report_md: str) -> str:
         """

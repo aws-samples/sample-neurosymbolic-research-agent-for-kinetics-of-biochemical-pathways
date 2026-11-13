@@ -26,9 +26,15 @@ generate_summary_critique_opening: |
     {stdout}
     ```
 
-    5/ Does each inline image link (like `![...](<plot URL>.png)`)
-    refer to a real image (one that was put into the `plots` directory)? You
-    can use the `scan_page` tool to help here.
+    5/ Does each inline image link (like `![...](<plot URL>.png)`) refer to a
+    real image (one of the plots the simulation generated)? You have no tools;
+    I have already tried to load every inline image link in the report, with
+    these results:
+
+    {link_check}
+
+    The plots themselves follow the report, so you can check that each figure's
+    caption and the text describe what the plot actually shows.
 
     Here is the summary report for you to analyze:
 
