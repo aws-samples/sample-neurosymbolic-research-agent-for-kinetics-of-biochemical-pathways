@@ -13,6 +13,7 @@ graph TB
         RM[RunManager]
         EA[EngineEventAdapter]
         IRG[InstrumentedReportGenerator]
+        PL[GET /runs/...<br/>plot images]
     end
 
     subgraph Engine["Research Pipeline"]
@@ -21,6 +22,8 @@ graph TB
         WC[Write, Run, Fix, Critique<br/>and Refine Code<br/>one kiro-cli session]
         RC[Final Run of Code]
         SR[Summarize Result]
+        AP[Build Appendices<br/>code, stdout, plots]
+        LC[Check Image Links]
         SC[Summary Critique]
         IS[Implement Summary Critique]
         GFS[Generate Final Summary Loop]
@@ -46,20 +49,25 @@ graph TB
     IRG --> GFS
 
     GFS --> SR
+    GFS --> AP
+    GFS --> LC
     GFS --> SC
     GFS --> IS
+    LC -->|link results| SC
+    IS -->|rewritten report| AP
 
     CM -->|Strands Agent| Bedrock
     CA -->|Strands Agent| Bedrock
     SR -->|Bedrock API| Bedrock
-    SC -->|Strands Agent| Bedrock
+    SC -->|Strands Agent<br/>text + plot images| Bedrock
     IS -->|Strands Agent| Bedrock
 
     WC -->|subprocess| KiroCLI
 
-    SR -->|upload plots| S3
-    S3 --> CF
-    CF -->|serve images| UI
+    SR -.->|upload plots if PLOTS_BUCKET set| S3
+    S3 -.-> CF
+    CF -.->|serve images| UI
+    PL -->|serve images by default| UI
 ```
 
 ## Data Flow
@@ -97,18 +105,24 @@ sequenceDiagram
     Note over E: Phase 3: Engine's final run
     E->>E: Run simulation.py
     E-->>F: SSE: code_execution (stdout/stderr)
+    opt Final run fails
+        E-->>F: SSE: run_error (no report is written)
+    end
 
     Note over E: Phase 4: Report Generation & Refinement Loop
     E->>LLM: Summarize results + plots
     opt PLOTS_BUCKET is set
         E->>S3: Upload plot images
     end
+    E->>E: Attach engine-built Appendices (code, stdout, plots)
     E-->>F: SSE: stage_complete (summarize_result)
-    loop Until summary passes critique
-        E->>LLM: Critique summary
+    loop Until summary passes critique (max 5 rounds)
+        E->>E: Check every inline image link
+        E->>LLM: Critique summary (report, link results, plot images)
         E-->>F: SSE: stage_complete (summary_critique)
         alt Critique requires changes
             E->>LLM: Implement summary critique
+            E->>E: Re-attach engine-built Appendices
             E-->>F: SSE: stage_complete (implement_summary_critique)
         end
     end
@@ -123,14 +137,15 @@ sequenceDiagram
 |-----------|---------|----------------|
 | React Frontend | `frontend/src/` | Three-panel UI: question input, event log, report display |
 | Vite Proxy | `frontend/vite.config.ts` | Proxies `/api` to backend during development |
-| FastAPI App | `backend/app.py` | HTTP endpoint, CORS, SSE streaming |
+| FastAPI App | `backend/app.py` | HTTP endpoint, CORS, SSE streaming, serves plot images from `runs/` |
 | RunManager | `backend/run_manager.py` | Lifecycle management, SSE formatting |
 | EngineEventAdapter | `backend/event_adapter.py` | Thread-to-async bridge, event queue |
 | InstrumentedReportGenerator | `backend/event_adapter.py` | Subclass that emits structured events |
-| ReportGenerator | `engine.py` | Core pipeline logic (unchanged by GUI) |
+| ReportGenerator | `engine.py` | Core pipeline: model/analysis selection, kiro-cli session, final run, report and its Appendices, image-link check, critique loop |
 | Utilities | `utils.py` | Bedrock calls, S3, YAML, code execution |
-| Task Templates | `task-templates/` | Markdown templates for kiro-cli sandboxes |
-| Prompt Templates | `prompts.yaml` | LLM prompt templates for all stages |
+| Task Templates | `task-templates/` | The task and workflow given to kiro-cli |
+| Prompt Templates | `prompts.yaml` | LLM prompt templates for selection and the report |
+| Diagram script | `assets/draw_top_level_arch.py` | Regenerates `top-level-arch.png` |
 
 ## Event Types
 

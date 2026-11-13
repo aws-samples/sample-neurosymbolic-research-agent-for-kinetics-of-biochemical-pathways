@@ -111,7 +111,8 @@ questions. We focus here on one particular simulator,
 [COPASI](https://copasi.org), that simulates the kinetics of biochemical
 pathways. The work described here can easily be extended to other simulators.  
 
-The following diagram shows the high-level architecture of this solution: 
+The following diagram shows the high-level architecture of this solution (the
+step numbers match the list below): 
 
 ![high level architecture](top-level-arch.png)
 
@@ -150,17 +151,24 @@ This framework has the following main components:
 
 5. An LMM generates a summary report from the stdout of the final run along
    with its plots (such as plots of species concentration vs. time). The system
-   uses an LMM, rather than an LLM, so it can analyze the plots.
+   uses an LMM, rather than an LLM, so it can analyze the plots. The engine then
+   adds the report's Appendices itself: the simulation's source code, stdout,
+   stderr (if any) and every plot.
 
-6. The (markdown) report is critiqued relative to the original question, the
-   simulation code and the simulation outputs (stdout, plots): does the summary
-   accurately summarize the simulation that was actually run?
+6. An LMM critiques the (markdown) report relative to the original question,
+   the simulation code and the simulation outputs: does the summary accurately
+   summarize the simulation that was actually run? The critic is given the
+   plots as images, so it can check each figure and its caption. It has no
+   tools, so the engine first checks every inline image link in the report
+   itself and tells the critic which links load and which are broken.
 
 7. An LLM inference categorizes the critique as “needs work” or “doesn’t need
    work”.
 
 8. If the report needs work, an LLM implements the improvements detailed in the
-   critique, and steps 6-8 repeat (up to 5 rounds).
+   critique, and steps 6-8 repeat (up to 5 rounds). After each rewrite the
+   engine re-attaches its own Appendices, so a rewrite cannot drop or alter the
+   source code, stdout or plots.
 
 ## Detailed architecture
 
@@ -185,9 +193,11 @@ The application has three layers:
 ├── curated-models.yaml       # Available BioModels models
 ├── analysis-types.yaml       # Supported analysis types
 ├── example-code.yaml         # Example COPASI code per analysis type
+├── assets/
+│   └── draw_top_level_arch.py  # Regenerates top-level-arch.png
 ├── task-templates/
 │   └── write-copasi-code.md  # Task and workflow handed to kiro-cli
-├── tests/                    # pytest suite (kiro-cli replaced by a fake)
+├── tests/                    # pytest suite (kiro-cli and Bedrock stubbed)
 ├── requirements.txt          # Python dependencies
 ├── pyproject.toml            # uv project config
 ├── amplify.yml               # AWS Amplify build spec
@@ -284,8 +294,9 @@ For detailed architecture diagrams and component descriptions, see [architecture
    - Runs one kiro-cli session that writes, runs, fixes, critiques and refines
      the COPASI/Python simulation code
    - Runs the final simulation itself
-   - Generates a markdown summary report
-   - Iteratively critiques and improves the report
+   - Generates a markdown summary report and attaches its Appendices
+   - Iteratively critiques and improves the report, re-attaching the
+     Appendices after each rewrite
 4. Each step emits structured events streamed to the frontend via SSE
 5. The final HTML report renders in the bottom panel with tables, images, and collapsible sections
 
@@ -322,11 +333,25 @@ environment variable, which the engine sets for every run.
 uv run --with pytest pytest tests
 ```
 
-The tests replace kiro-cli with a fake, so they need neither kiro-cli nor AWS
-access. They check the task given to kiro-cli, how its output is read back, and
-the engine's final run of the simulation.
+The tests replace kiro-cli and Bedrock with stubs, so they need neither
+kiro-cli nor AWS access. They check the task given to kiro-cli, how its output
+is read back, the engine's final run of the simulation, plot upload and link
+settings, that the report's Appendices survive the critique loop, and what the
+report critic is given (plots and link-check results).
+
+To regenerate `top-level-arch.png` after changing the pipeline, edit and run:
+
+```bash
+uv run python assets/draw_top_level_arch.py top-level-arch.png
+```
 
 ## Troubleshooting
+
+**`AccessDeniedException ... not authorized to perform: bedrock:InvokeModelWithResponseStream`**
+— the Strands agents stream their responses, so your AWS identity needs
+`bedrock:InvokeModelWithResponseStream` as well as `bedrock:InvokeModel` on the
+model in `engine.py` (`model_id`). For a `global.` inference profile, allow both
+the inference profile and the underlying foundation model.
 
 **`kiro-cli (exit code ...) did not produce simulation.py`** — kiro-cli could not
 run or exited early. Check that `kiro-cli` is on `PATH` and that `KIRO_API_KEY`
