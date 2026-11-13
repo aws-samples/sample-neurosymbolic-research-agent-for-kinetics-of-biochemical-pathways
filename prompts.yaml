@@ -26,7 +26,7 @@ generate_summary_critique_opening: |
     {stdout}
     ```
 
-    5/ Does each inline link (like `![...](https://d3av6g8ag5yn2z.cloudfront.net/....)`)
+    5/ Does each inline image link (like `![...](<plot URL>.png)`)
     refer to a real image (one that was put into the `plots` directory)? You
     can use the `scan_page` tool to help here.
 

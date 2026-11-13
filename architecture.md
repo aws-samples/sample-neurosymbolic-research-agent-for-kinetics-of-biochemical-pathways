@@ -28,8 +28,8 @@ graph TB
 
     subgraph External["External Services"]
         Bedrock[Amazon Bedrock<br/>Claude Opus 4.6]
-        S3[Amazon S3<br/>sgh-copasi bucket]
-        CF[CloudFront CDN<br/>Plot images]
+        S3[Amazon S3<br/>optional PLOTS_BUCKET]
+        CF[CloudFront CDN<br/>optional, plot images]
         KiroCLI[kiro-cli<br/>Headless agent]
     end
 
@@ -100,7 +100,9 @@ sequenceDiagram
 
     Note over E: Phase 4: Report Generation & Refinement Loop
     E->>LLM: Summarize results + plots
-    E->>S3: Upload plot images
+    opt PLOTS_BUCKET is set
+        E->>S3: Upload plot images
+    end
     E-->>F: SSE: stage_complete (summarize_result)
     loop Until summary passes critique
         E->>LLM: Critique summary
@@ -112,7 +114,7 @@ sequenceDiagram
     end
 
     E-->>F: SSE: run_complete (report_html, report_markdown)
-    F->>U: Render HTML report with images from CloudFront
+    F->>U: Render HTML report with images from PLOTS_BASE_URL (backend or CloudFront)
 ```
 
 ## Component Responsibilities

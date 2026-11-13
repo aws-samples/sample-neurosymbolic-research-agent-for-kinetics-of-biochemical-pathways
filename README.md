@@ -225,7 +225,8 @@ The application has three layers:
 - Node.js 18+
 - [uv](https://docs.astral.sh/uv/) 0.7 (Python package manager)
 - [kiro-cli](https://kiro.dev/cli/) (AI coding agent, used for code generation)
-- AWS credentials configured with access to Amazon Bedrock (Claude) and S3
+- AWS credentials configured with access to Amazon Bedrock (Claude), plus S3
+  write access if you set `PLOTS_BUCKET`
 - `KIRO_API_KEY` environment variable set (for kiro-cli headless mode)
 
 ## Getting Started
@@ -299,10 +300,18 @@ are saved in `runs/<run_id>/plots/`.
 - `analysis-types.yaml` — Analysis types the agent can perform
 - `prompts.yaml` — LLM prompt templates for model/analysis selection and the report
 - `task-templates/write-copasi-code.md` — The task and workflow given to kiro-cli
-- `engine.py` constants: `model_id`, `BUCKET`, `CLOUDFRONT_BASE`,
-  `MAX_FIX_ATTEMPTS`, `MAX_CODE_CRITIQUE_ITERATIONS`
+- `engine.py` constants: `model_id`, `MAX_FIX_ATTEMPTS`,
+  `MAX_CODE_CRITIQUE_ITERATIONS`
 - `KIRO_TIMEOUT_SECS` environment variable — Time limit for the kiro-cli session
   (default 1800)
+- `PLOTS_BUCKET` environment variable — Optional S3 bucket. When set, report
+  plots are uploaded to `s3://$PLOTS_BUCKET/plots/<file>.png`. When unset
+  (the default), nothing is uploaded.
+- `PLOTS_BASE_URL` environment variable — Base URL for plot links in the report;
+  `{run_id}` is replaced with the run's ID. The default,
+  `http://localhost:8000/runs/{run_id}/plots/`, serves plots from the backend.
+  To serve them from a CloudFront distribution in front of `PLOTS_BUCKET`, set
+  it to `https://<distribution>.cloudfront.net/plots/`.
 
 Generated simulations save their plots to the directory in the `PLOTS_DIR`
 environment variable, which the engine sets for every run.

@@ -22,11 +22,14 @@ from mcp import stdio_client, StdioServerParameters
 
 model_id = "global.anthropic.claude-opus-4-6-v1"
 RUNS_DIR: Path = Path(__file__).resolve().parent / "runs"
-BUCKET = "sgh-copasi"
-# Base URL for serving plots — set per-run in __init__
+# Optional S3 bucket for report plots, uploaded as plots/<file>.png. When unset,
+# plots are not uploaded and are served by the FastAPI backend from runs/.
+PLOTS_BUCKET = os.environ.get("PLOTS_BUCKET") or None
+# Base URL for plot links in the report; "{run_id}" is filled in per run. The
+# default serves plots from the FastAPI backend. To serve them from a CloudFront
+# distribution in front of PLOTS_BUCKET, set e.g.
+# PLOTS_BASE_URL=https://<distribution>.cloudfront.net/plots/
 PLOTS_BASE_URL_TEMPLATE = os.environ.get("PLOTS_BASE_URL", "http://localhost:8000/runs/{run_id}/plots/")
-CLOUDFRONT_BASE = "https://d3av6g8ag5yn2z.cloudfront.net/"  # fallback for S3 uploads
-CREATE_CF_DIST = False
 # kiro-cli now writes, runs, fixes and critiques the simulation in one session,
 # so it needs far longer than a single code-writing call.
 KIRO_TIMEOUT_SECS = int(os.environ.get("KIRO_TIMEOUT_SECS", "1800"))
@@ -455,10 +458,12 @@ class ReportGenerator:
         plot_bytes = [load_image(path) for path in plot_files]
         for p_bytes, file_name in zip(plot_bytes, plot_files):
             cloudfront_key = str(file_name).split("/")[-1]
-            try:
-                save_image_to_s3(p_bytes, BUCKET, "plots/" + cloudfront_key)
-            except Exception as ex:
-                print(f"S3 upload skipped (serving locally): {ex}")
+            if PLOTS_BUCKET:
+                try:
+                    save_image_to_s3(p_bytes, PLOTS_BUCKET, "plots/" + cloudfront_key)
+                except Exception as ex:
+                    print(f"WARNING: S3 upload to {PLOTS_BUCKET} failed; plot links "
+                          f"under {self._plots_base_url} may not resolve: {ex}")
             cloudfront_keys.append(cloudfront_key)
         for i, cloudfront_key in enumerate(cloudfront_keys):
             report_md += load_prompt("summarize_result_one_plot", i=i,
