@@ -1,9 +1,9 @@
-import os, json, subprocess, sys, re, time, uuid
+import os, json, subprocess, sys, re, uuid
 import urllib.request
 from pathlib import Path
 from typing import List, Tuple, Optional
 from utils import (
-    load_prompt, load_yaml, strip, extract_result_block,
+    load_prompt, load_yaml, extract_result_block,
     load_example_code, run_python_code, yaml_dump,
     add_plot_files, markdown_2_html,
     invoke_model, generate_stub_request_body, load_image,
@@ -458,16 +458,6 @@ class ReportGenerator:
         body = re.split(rf"^{re.escape(APPENDICES_HEADING)}\s*$", report_md,
                         maxsplit=1, flags=re.MULTILINE)[0]
         return body.rstrip() + "\n\n" + appendices
-
-    def _replace_backticks(self, report_md: str) -> str:
-        """
-        We do this just before sending the report_md to 
-        the LLM to make sure it doesn't get confused by
-        nested triple-backticks
-        """
-        for tag in ["python", "markdown"]:
-            report_md = report_md.replace(f"```{tag}", f"<<<<<{python}")
-        report_md = report_md.replace("```", ">>>>>")
 
     def _post_fix_result_md(self, report_md: str) -> str:
         """
