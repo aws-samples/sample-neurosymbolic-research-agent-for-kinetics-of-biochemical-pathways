@@ -251,7 +251,8 @@ The application has three layers:
   installed yet, step 1 below installs it.
 - [kiro-cli](https://kiro.dev/cli/) (AI coding agent, used for code generation)
 - AWS credentials configured with access to Amazon Bedrock (Claude), plus S3
-  write access if you set `PLOTS_BUCKET`
+  write access if you set `PLOTS_BUCKET`. Check them with
+  `aws sts get-caller-identity`.
 - `KIRO_API_KEY` environment variable set (for kiro-cli headless mode)
 
 ## Getting Started
@@ -391,6 +392,30 @@ uv run python assets/draw_top_level_arch.py top-level-arch.png
 ```
 
 ## Troubleshooting
+
+**`UnrecognizedClientException ... The security token included in the request is invalid`**
+(the run fails at the "Model Selection" step, because that is the first call to
+Amazon Bedrock) — AWS rejected your credentials. The usual causes are credentials
+that have expired, or an old `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` or
+`AWS_SESSION_TOKEN` still set in the terminal that started the backend. boto3
+checks those environment variables before it looks at profiles, IAM Identity
+Center (SSO) and the shared credentials file, so stale values there win over a
+profile you have just refreshed. In the terminal that runs the backend, check
+which identity AWS sees:
+
+```bash
+aws sts get-caller-identity   # add --profile <name> if you use a named profile
+```
+
+If that fails too, refresh your credentials (for an SSO profile,
+`aws sso login --profile <name>`), or clear the stale variables:
+
+```bash
+unset AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY AWS_SESSION_TOKEN
+```
+
+To use a named profile, run `export AWS_PROFILE=<name>` first. Then restart the
+backend from the same terminal, so that it reads the corrected credentials.
 
 **`zsh: command not found: uv`** (or `bash: uv: command not found`) — uv is not
 installed, or it is installed but your current terminal has not picked it up.
