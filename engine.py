@@ -170,6 +170,9 @@ class ReportGenerator:
         # Set by _choose_model: what the chooser wrote besides its answer, which
         # says why a model was chosen or refused.
         self._model_choice_reason: str = ""
+        # Set by _generate_final_summary: the model the run used, so the critic
+        # can be shown what that model contains.
+        self._biomodel_id: Optional[str] = None
         # Set by _generate_final_summary: the species the final run's own
         # Settling check lines mark settled=no, as (species, change) pairs.
         self._unsettled_species: List[Tuple[str, str]] = []
@@ -415,6 +418,7 @@ class ReportGenerator:
              analysis=analysis_types[analysis_type].strip(),
              code=code.strip(), stdout=stdout.strip(),
              link_check=link_check,
+             model_contents=self._chosen_model_contents(),
              report_md=report_md.strip())
 
         content: List[dict] = [{"text": prompt1}]
@@ -456,14 +460,26 @@ class ReportGenerator:
         print(f"Summary critique means more work is {'' if rv else 'NOT '}required")
         return rv
 
+    def _chosen_model_contents(self, biomodel_id: Optional[str] = None) -> str:
+        """What the chosen model contains (species and reactions), as text for the
+        critic and the report sessions, or a note that it is not available."""
+        biomodel_id = biomodel_id or self._biomodel_id
+        if not biomodel_id or not model_contents.get(biomodel_id):
+            return "(the model's contents are not available)"
+        return describe_model_contents(model_contents, [biomodel_id])
+
     def _create_report_sandbox(self, task_md: str, code: str, stdout: str,
                                stderr: str, plot_files: List[Path],
-                               report_body: Optional[str] = None) -> Path:
+                               report_body: Optional[str] = None,
+                               biomodel_id: Optional[str] = None) -> Path:
         """A sandbox holding the evidence a report session works from:
-        simulation.py, stdout.txt, stderr.txt (if any) and a copy of each plot,
-        plus report.md when a report is being fixed."""
+        simulation.py, stdout.txt, stderr.txt (if any), model-contents.txt (what
+        the chosen model contains) and a copy of each plot, plus report.md when a
+        report is being fixed."""
         sandbox_dir = self._create_sandbox(task_md, code=code)
         (sandbox_dir / "stdout.txt").write_text(stdout or "")
+        (sandbox_dir / "model-contents.txt").write_text(
+            self._chosen_model_contents(biomodel_id) + "\n")
         if stderr is not None and stderr.strip():
             (sandbox_dir / "stderr.txt").write_text(stderr)
         plots_dir = sandbox_dir / "plots"
@@ -512,7 +528,7 @@ class ReportGenerator:
             max_self_review_rounds=MAX_REPORT_SELF_REVIEW_ROUNDS,
             **self._report_task_fields(biomodel_id, analysis_type, plot_files))
         sandbox_dir = self._create_report_sandbox(
-            task_md, code, stdout, stderr, plot_files)
+            task_md, code, stdout, stderr, plot_files, biomodel_id=biomodel_id)
         self._persist_artifact("write_report-task", task_md, suffix=".md")
         k_stdout, k_stderr, returncode = self._run_kiro(sandbox_dir, "report.md")
         body = self._read_report_body(sandbox_dir, k_stdout, k_stderr, returncode)
@@ -530,7 +546,8 @@ class ReportGenerator:
             critique=critique,
             **self._report_task_fields(biomodel_id, analysis_type, plot_files))
         sandbox_dir = self._create_report_sandbox(
-            task_md, code, stdout, stderr, plot_files, report_body=report_body)
+            task_md, code, stdout, stderr, plot_files, report_body=report_body,
+            biomodel_id=biomodel_id)
         self._persist_artifact("fix_report-task", task_md, suffix=".md")
         k_stdout, k_stderr, returncode = self._run_kiro(
             sandbox_dir, "report.md and RESPONSE.md")
@@ -627,6 +644,7 @@ class ReportGenerator:
         """
         if max_fix_rounds is None:
             max_fix_rounds = MAX_REPORT_FIX_ROUNDS
+        self._biomodel_id = biomodel_id
         self._unresolved_critique = None
         self._unsettled_species = self._find_unsettled(stdout)
         if self._unsettled_species:

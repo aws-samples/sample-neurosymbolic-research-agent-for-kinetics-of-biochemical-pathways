@@ -107,6 +107,7 @@ def test_write_report_gives_kiro_the_evidence_and_the_plot_urls(gen, monkeypatch
     assert (sandbox / "simulation.py").read_text() == CODE
     assert "MK_PP: 0" in (sandbox / "stdout.txt").read_text()
     assert (sandbox / "stderr.txt").read_text() == "some warning"
+    assert "Species (" in (sandbox / "model-contents.txt").read_text()
     assert (sandbox / "plots" / "abc.png").read_bytes() == b"\x89PNG fake"
     # every placeholder was filled, and each plot has the URL its figure must use
     assert "{question}" not in task and "{plots_table}" not in task
@@ -743,3 +744,28 @@ def test_the_warning_survives_to_run_complete_through_the_adapter(tmp_path, monk
     assert complete.report_markdown.startswith("charset: UTF-8\n\n" + BANNER_HEAD)
     assert "still wrong about MK_P" in complete.report_markdown
     assert "<blockquote>" in complete.report_html and "Warning" in complete.report_html
+
+
+ZINC = "BIOMD0000000966"
+
+
+def test_critic_prompt_lists_the_chosen_models_species(gen):
+    gen._biomodel_id = ZINC
+    text = gen._chosen_model_contents()
+    assert "Species (7): Py, Py1, Dw, Rw, Qw1, Qw2, Zn^2" in text
+    prompt = engine.load_prompt(
+        "generate_summary_critique_opening", question="q", analysis="a", code="c",
+        stdout="s", link_check="l", model_contents=text, report_md="r")
+    assert text in prompt
+    assert "7/" in prompt
+
+
+def test_contents_fall_back_when_no_model_is_known(gen):
+    gen._biomodel_id = None
+    assert gen._chosen_model_contents() == "(the model's contents are not available)"
+    assert gen._chosen_model_contents("NOT_A_MODEL") == "(the model's contents are not available)"
+
+
+def test_fix_sandbox_has_model_contents(gen):
+    box = gen._create_report_sandbox("t", "c", "o", "", [], report_body="r", biomodel_id=ZINC)
+    assert "Qw1" in (box / "model-contents.txt").read_text()

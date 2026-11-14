@@ -40,6 +40,25 @@ generate_summary_critique_opening: |
     accurately whether the simulation had settled? In particular, does it avoid
     calling values steady-state values when a species is marked `settled=no`?
 
+    7/ Can the model that the simulation used answer the question at all? Here is
+    what that model contains, read from the model file:
+
+    ```
+    {model_contents}
+    ```
+
+    Every molecule or gene that the question asks about must be among the model's
+    species, by name or clearly by its role. If one is not, the report must say
+    so plainly in its first paragraph, and must not answer as if the model
+    covered it. Check, in particular, that the report does not give a generic
+    species (a promoter, a polymerase, a complex) a biological identity that the
+    model file does not give it. For example, calling such a species the
+    expression of a named gene is wrong unless the model itself names it as that.
+    If the report does this, or answers a question about something the model does
+    not contain as though it could, list it as an error that must be fixed, however
+    good the rest of the report is. If the model's contents are not available,
+    say so and skip this question.
+
     Here is the summary report for you to analyze:
 
     <<<<<markdown

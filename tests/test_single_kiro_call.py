@@ -112,7 +112,7 @@ def test_report_task_and_critic_use_the_settling_check_lines(generator, monkeypa
 
     prompt = engine.load_prompt(
         "generate_summary_critique_opening", question="q", analysis="a",
-        code="c", stdout="s", link_check="l", report_md="r")
+        code="c", stdout="s", link_check="l", model_contents="m", report_md="r")
     assert "`Settling check` lines" in prompt
     assert "settled=no" in prompt
 

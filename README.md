@@ -206,7 +206,10 @@ This framework has the following main components:
    reviews inside steps 3 and 5 it is not the author checking its own work. It
    asks whether the report answers the question and accurately reflects the
    simulation code and the stdout, including whether it says accurately if the
-   simulation had settled. The critic is given the plots as images, so
+   simulation had settled. It is also told what the chosen model contains
+   (its species and reactions) and checks that the model can answer the
+   question and that no species is given an identity the model does not give it.
+   The critic is given the plots as images, so
    it can check each figure and its caption. It has no tools, so the engine first
    checks every inline image link in the report itself and tells the critic
    which links load and which are broken.
@@ -491,8 +494,8 @@ fix rounds, that the report's Appendices survive a fix and render as code blocks
 (including code that itself contains backtick fences), the flagging of
 unsettled species, the `DELIVER_UNRESOLVED_REPORT` setting, the warning at the
 top of a report that goes out with open warnings (and that the critic and
-kiro-cli never see it), what the independent critic is given (plots and
-link-check results), what the model chooser is shown and what a refusal does
+kiro-cli never see it), what the independent critic is given (plots, the
+model's contents and link-check results), what the model chooser is shown and what a refusal does
 (the real LLM's choices are not tested here), and the progress events the
 frontend receives.
 

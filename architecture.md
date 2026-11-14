@@ -203,7 +203,8 @@ runs/{run_id}/
 ├── <n>-sandbox/         # report session
 │   ├── TASK.md          # Task: write report.md, review it against the evidence
 │   ├── simulation.py    # Copies of the evidence: the code, its stdout and
-│   ├── stdout.txt       # stderr (if any) and every plot
+│   ├── stdout.txt       # stderr (if any), the model's species and
+│   ├── model-contents.txt  # reactions, and every plot
 │   ├── stderr.txt
 │   ├── plots/
 │   └── report.md        # The report body, without Appendices
