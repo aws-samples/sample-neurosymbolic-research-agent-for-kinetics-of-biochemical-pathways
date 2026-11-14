@@ -247,7 +247,8 @@ The application has three layers:
 
 - Python 3.11+
 - Node.js 18+
-- [uv](https://docs.astral.sh/uv/) 0.7 (Python package manager)
+- [uv](https://docs.astral.sh/uv/) 0.7 (Python package manager). If `uv` is not
+  installed yet, step 1 below installs it.
 - [kiro-cli](https://kiro.dev/cli/) (AI coding agent, used for code generation)
 - AWS credentials configured with access to Amazon Bedrock (Claude), plus S3
   write access if you set `PLOTS_BUCKET`
@@ -255,7 +256,36 @@ The application has three layers:
 
 ## Getting Started
 
-### 1. Install kiro-cli
+### 1. Install uv
+
+Skip this step if `uv --version` already prints a version.
+
+```bash
+# macOS and Linux
+curl -LsSf https://astral.sh/uv/install.sh | sh
+
+# or, on macOS with Homebrew
+brew install uv
+```
+
+On Windows, run this in PowerShell:
+
+```powershell
+powershell -ExecutionPolicy ByPass -c "irm https://astral.sh/uv/install.ps1 | iex"
+```
+
+The installer may add uv to your shell profile, and that only takes effect in a
+new terminal. Open a new terminal window and check:
+
+```bash
+uv --version
+```
+
+If that prints `command not found`, see [Troubleshooting](#troubleshooting).
+Other install methods (pip, pipx, WinGet, Scoop) are in the
+[uv installation guide](https://docs.astral.sh/uv/getting-started/installation/).
+
+### 2. Install kiro-cli
 
 ```bash
 curl -fsSL https://cli.kiro.dev/install | bash
@@ -267,27 +297,27 @@ Set your API key (get one from [app.kiro.dev](https://app.kiro.dev)):
 export KIRO_API_KEY="your-api-key-here"
 ```
 
-### 2. Install Python dependencies
+### 3. Install Python dependencies
 
 ```bash
 uv sync
 uv add watchfiles  # enables --reload-exclude for uvicorn
 ```
 
-### 3. Install frontend dependencies
+### 4. Install frontend dependencies
 
 ```bash
 cd frontend
 npm install
 ```
 
-### 4. Start the backend
+### 5. Start the backend
 
 ```bash
 uv run uvicorn backend.app:app --reload --port 8000 --reload-exclude 'runs/'
 ```
 
-### 5. Start the frontend (separate terminal)
+### 6. Start the frontend (separate terminal)
 
 ```bash
 cd frontend
@@ -361,6 +391,14 @@ uv run python assets/draw_top_level_arch.py top-level-arch.png
 ```
 
 ## Troubleshooting
+
+**`zsh: command not found: uv`** (or `bash: uv: command not found`) — uv is not
+installed, or it is installed but your current terminal has not picked it up.
+Install it with step 1 of [Getting Started](#getting-started). The installer may
+add uv to your shell profile, and a profile change only applies to new terminal
+windows, so open a new one and run `uv --version`. If it is still not found, the
+folder the installer put uv in is not on your `PATH`: add that folder to your
+`PATH`, or install with Homebrew (`brew install uv`) instead.
 
 **`AccessDeniedException ... not authorized to perform: bedrock:InvokeModelWithResponseStream`**
 — the Strands agents stream their responses, so your AWS identity needs
