@@ -124,8 +124,16 @@ This framework has the following main components:
 
 1. An LLM inference determines which model is most appropriate for the given
    question. The available models are chosen from a set of curated
-   [BioModels](https://www.biomodels.org) models. If no model is appropriate,
-   then the system exits and doesn’t generate a summary report.
+   [BioModels](https://www.biomodels.org) models. The LLM is shown each model's
+   description, which comes from its paper, and also what the model file
+   actually contains: its species and its reactions. That matters because a
+   paper can describe more than the published model contains. It is told to
+   choose a model only if every molecule or gene that the question asks about
+   is in that model's species, and otherwise to answer None, even if the
+   paper's description mentions it. If no model qualifies, the system stops
+   before it simulates anything and does not generate a report. The error says
+   why, for example that ZntA is not a species in the zinc model. The chooser is
+   an LLM, so this is a strong default and not a guarantee.
 
 2. An LLM inference determines which analysis type is most appropriate for
    this question. The system has a database of analysis types and a short
@@ -247,9 +255,11 @@ The application has three layers:
 ├── utils.py                  # Helpers: Bedrock calls, S3, YAML, code execution
 ├── prompts.yaml              # LLM prompt templates
 ├── curated-models.yaml       # Available BioModels models
+├── model-contents.yaml       # What each of those models contains (generated)
 ├── analysis-types.yaml       # Supported analysis types
 ├── example-code.yaml         # Example COPASI code per analysis type
 ├── assets/
+│   ├── describe_curated_models.py  # Regenerates model-contents.yaml
 │   └── draw_top_level_arch.py  # Regenerates top-level-arch.png
 ├── task-templates/
 │   ├── write-copasi-code.md  # Task and workflow handed to kiro-cli for the simulation
@@ -426,6 +436,12 @@ report come from the engine's final run and are saved in
 ## Configuration
 
 - `curated-models.yaml` — BioModels IDs and descriptions available for selection
+- `model-contents.yaml` — What each of those models actually contains (its
+  species and reactions), which the model chooser reads alongside the
+  descriptions. It is generated: after you add or change a model in
+  `curated-models.yaml`, run `uv run python assets/describe_curated_models.py`
+  to rebuild it (this downloads the models from BioModels). A test fails if the
+  two files list different models.
 - `analysis-types.yaml` — Analysis types the agent can perform
 - `prompts.yaml` — LLM prompt templates for model/analysis selection and the
   independent report check
@@ -476,7 +492,9 @@ fix rounds, that the report's Appendices survive a fix and render as code blocks
 unsettled species, the `DELIVER_UNRESOLVED_REPORT` setting, the warning at the
 top of a report that goes out with open warnings (and that the critic and
 kiro-cli never see it), what the independent critic is given (plots and
-link-check results), and the progress events the frontend receives.
+link-check results), what the model chooser is shown and what a refusal does
+(the real LLM's choices are not tested here), and the progress events the
+frontend receives.
 
 To regenerate `top-level-arch.png` after changing the pipeline, edit and run:
 
@@ -517,6 +535,17 @@ add uv to your shell profile, and a profile change only applies to new terminal
 windows, so open a new one and run `uv --version`. If it is still not found, the
 folder the installer put uv in is not on your `PATH`: add that folder to your
 `PATH`, or install with Homebrew (`brew install uv`) instead.
+
+**`I don't have an applicable model; sorry. ...`** (a `run_error` after the "Model
+Selection" step, with no simulation run) — the model chooser found that none of
+the curated models contains what your question asks about. The text after the
+semicolon is the chooser's reason, usually the missing species, for example that
+ZntA is not a species in the zinc model even though that model's paper mentions
+it. Ask about something the models contain (their species and reactions are in
+`model-contents.yaml`), or add a suitable model: put it in `curated-models.yaml`
+and run `uv run python assets/describe_curated_models.py`. If you think the
+refusal is wrong, the chooser's full reasoning is in
+`runs/<run_id>/*_choose-model-resp.txt`.
 
 **`AccessDeniedException ... not authorized to perform: bedrock:InvokeModelWithResponseStream`**
 — the Strands agents stream their responses, so your AWS identity needs

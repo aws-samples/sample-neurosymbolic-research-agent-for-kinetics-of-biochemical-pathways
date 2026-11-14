@@ -17,7 +17,7 @@ graph TB
     end
 
     subgraph Engine["Research Pipeline"]
-        CM[Choose Model]
+        CM[Choose Model<br/>sees species and reactions]
         CA[Choose Analysis Type]
         WC[Write, Run, Fix, Critique<br/>and Refine Code<br/>one kiro-cli session]
         RC[Final Run of Code]
@@ -90,8 +90,12 @@ sequenceDiagram
     B->>E: Create adapter, start thread
 
     Note over E: Phase 1: Model & Analysis Selection
-    E->>LLM: Choose BioModels model
+    E->>LLM: Choose BioModels model, shown each model's description and its species and reactions
     E-->>F: SSE: stage_start/complete (choose_model)
+    opt No model contains what the question asks about
+        E-->>F: SSE: run_error (engine_failure) with the chooser's reason
+        Note over E,F: The run ends here. Nothing is simulated
+    end
     E->>LLM: Choose analysis type
     E-->>F: SSE: stage_start/complete (choose_analysis_type)
 
@@ -168,6 +172,7 @@ sequenceDiagram
 | Utilities | `utils.py` | Bedrock calls, S3, YAML, code execution |
 | Task Templates | `task-templates/` | The tasks given to kiro-cli: write the simulation, write the report, fix the report |
 | Prompt Templates | `prompts.yaml` | LLM prompt templates for selection and the independent report check |
+| Model contents | `model-contents.yaml`, `assets/describe_curated_models.py` | What each curated model actually contains (its species and reactions), generated from BioModels and read by the model chooser so it can refuse a question about something no model contains |
 | Diagram script | `assets/draw_top_level_arch.py` | Regenerates `top-level-arch.png` |
 
 ## Event Types

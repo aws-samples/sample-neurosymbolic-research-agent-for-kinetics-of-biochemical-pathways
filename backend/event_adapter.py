@@ -46,9 +46,15 @@ class InstrumentedReportGenerator:
                 adapter._emit_event("stage_start", stage="choose_model",
                                     message="Selecting biological model...")
                 result = super()._choose_model(description)
-                adapter._emit_event("stage_complete", stage="choose_model",
-                                    message="Model selected",
-                                    result_summary=str(result)[:200] if result else "")
+                if result is None or str(result).strip().lower() == "none":
+                    # No curated model contains what the question asks about
+                    adapter._emit_event("stage_complete", stage="choose_model",
+                                        message="No applicable model",
+                                        result_summary=self._model_choice_reason[:900])
+                else:
+                    adapter._emit_event("stage_complete", stage="choose_model",
+                                        message="Model selected",
+                                        result_summary=str(result)[:200])
                 return result
 
             def _choose_analysis_type(self) -> str:

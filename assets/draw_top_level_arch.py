@@ -61,9 +61,9 @@ ax.text(50, 127, '"What is the effect of knocking out\nMK in the MAPK cascade?"'
 # 1, 2: model and analysis selection
 n1 = ellipse(50, 116, 40, 7, "Which BioModels model is most\nappropriate? (LLM)", 1)
 n2 = ellipse(50, 104, 40, 7, "Which analysis type is most\nappropriate? (LLM)", 2)
-c1 = box(10, 116, 18, 6, "Curated set of\nBioModels models")
+c1 = box(10, 116, 19, 9, "Curated set of\nBioModels models\n(with their species\nand reactions)")
 c2 = box(10, 104, 18, 4.5, "Set of analyses")
-f1 = box(88, 116, 23, 6.5, "\"I can't find an\nappropriate model\"", lw=2)
+f1 = box(88, 116, 23, 8, "\"I can't find an\nappropriate model\"\n(and says why)", lw=2)
 f2 = box(88, 104, 23, 8, "\"I can't find an\nappropriate\nanalysis type\"", lw=2)
 arrow((50, 124.5), top(n1))
 arrow(right(c1), left(n1))

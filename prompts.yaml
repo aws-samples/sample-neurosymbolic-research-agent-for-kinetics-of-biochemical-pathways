@@ -67,24 +67,61 @@ evaluate_summary_critique: |
     {critique}
 choose_model: |
     Given the following description of a biological pathway:
-    
+
     ```
     {description}
     ```
-    
-    and the following possible pathways:
+
+    and the following possible pathways (these descriptions come from the papers):
     ```
     {curated_models}
     ```
-    
-    Choose the most-applicable model and return it's biomodels ID like this:
-    
+
+    A paper's description can cover more than the model that is published with it.
+    An abstract may mention a gene, a protein or a regulator that the model file
+    leaves out. So here is what each model file actually contains, read from the
+    model itself:
+
+    ```
+    {model_contents}
+    ```
+
+    Choose a model only if its model file contains what the description asks about.
+    The model file is the only evidence. The paper's description is background and
+    must never override it.
+
+    Work in this order:
+
+    1. List each molecule, gene or other species that the description asks about.
+    2. For each one, say whether it is among the model's species, by name or
+       clearly by its role (for example, MKK stands for MAPKK, and the trigger of
+       a cascade can be a species such as Sig). Write "found: <species>" or
+       "missing".
+    3. If anything is missing, the answer is None. Do not argue that the model file
+       may be incomplete, may be a subset of the paper's model, or may be
+       configurable. Do not treat a generic species (a promoter, a polymerase, a
+       complex) as a stand-in for a named gene or protein, unless the model file
+       itself names it as that. Do not choose a model because it is the nearest
+       one, or the only one on the topic.
+    4. If nothing is missing, choose the most-applicable model.
+
+    Finish with a reason block and then a result block, and write nothing after
+    them. The reason block is one or two plain sentences for the person who asked
+    the question: why the model you chose fits, or what none of the models
+    contain.
+
+    ```reason
+    <one or two sentences>
+    ```
+
+    Return the biomodels ID of the model you choose like this:
+
     ```result
     BIOMDXXXX
     ```
-    
-    If no model seems applicable return 
-    
+
+    If no model contains everything the description asks about, return
+
     ```result
     None
     ```
