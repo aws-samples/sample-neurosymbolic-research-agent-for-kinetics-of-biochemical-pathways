@@ -51,7 +51,7 @@ time per day thanks to AI use[^3]. Data science, engineering and communications
 workers save more than average at 60-80 minutes per day. 
 
 ## The problem 
-In domains like healthcare, accuracy is critical. For example, if a clinical
+In domains like healthcare and life sciences, accuracy is critical. For example, if a clinical
 application says that “Patient X’s most recent blood pressure was 300/80” and
 this is not true, then providers and patients will rightly not trust it and,
 equally rightly, will not use it. Worse, patients could be harmed. 
