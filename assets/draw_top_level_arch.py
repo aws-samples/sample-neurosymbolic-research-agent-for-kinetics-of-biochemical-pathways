@@ -78,7 +78,7 @@ arrow(bottom(n1), top(n2))
 kx0, kx1, ky0, ky1 = 14, 86, 55, 96
 ax.add_patch(FancyBboxPatch((kx0, ky0), kx1 - kx0, ky1 - ky0, boxstyle="round,pad=0,rounding_size=2",
                             facecolor="#f2f2f2", edgecolor="black", lw=1.4, ls="--", zorder=0))
-ax.text(kx0 + 1.5, ky1 - 2.2, "One kiro-cli session (headless)", ha="left", va="center",
+ax.text(kx0 + 1.5, ky1 - 2.2, "One kiro-cli session, following its task", ha="left", va="center",
         fontsize=FONT, fontweight="bold")
 ax.add_patch(Circle((kx1 - 3, ky1 - 2.6), 1.7, facecolor="#fff200", edgecolor="#b59a00", lw=1, zorder=4))
 ax.text(kx1 - 3, ky1 - 2.6, "3", ha="center", va="center", fontsize=FONT - 1, zorder=5)

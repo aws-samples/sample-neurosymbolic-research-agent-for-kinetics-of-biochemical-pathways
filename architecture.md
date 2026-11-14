@@ -94,7 +94,8 @@ sequenceDiagram
 
     Note over E: Phase 2: Simulation (one kiro-cli session)
     E->>K: Create sandbox + TASK.md
-    loop Inside kiro-cli, until its critique passes
+    Note over K: TASK.md instructs kiro-cli to loop. The engine does not enforce<br/>the loop or its limits, only the timeout and that<br/>simulation.py exists afterwards
+    loop Inside kiro-cli, as instructed (self-review)
         K->>K: Write / update simulation.py
         K->>K: Run it, fix errors
         K->>K: Critique stdout + plots

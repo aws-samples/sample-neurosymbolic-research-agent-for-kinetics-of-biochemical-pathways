@@ -87,9 +87,10 @@ based on the kinetics of biochemical pathways. Rather than relying solely on an
 LLM to generate answers (which risks hallucinations), the system uses a hybrid
 approach:
 
-1. kiro-cli writes Python code that builds a simulation to answer the
-question, runs it, fixes it, critiques its outputs (including the plots), and
-refines it until it answers the question.
+1. kiro-cli is instructed to write Python code that builds a simulation to
+answer the question, run it, fix it, critique its outputs (including the
+plots), and refine it until it answers the question. This runs as one kiro-cli
+session.
 
 2. the engine executes the final Python code itself and gathers up its outputs
 (stdout, stderr, generated plots).
@@ -129,25 +130,38 @@ This framework has the following main components:
    a sensitivity analysis. If no analysis type is appropriate, then the system
    exits.
 
-3. A single kiro-cli session builds the simulation. It is given the question,
-   the chosen model and analysis type, example code, and a workflow (in
-   `task-templates/write-copasi-code.md`). Within that one session it:
-   - writes a Python program that uses the COPASI Python bindings
+3. A single kiro-cli session builds the simulation. The engine fills in a task
+   (`task-templates/write-copasi-code.md`) with the question, the chosen model
+   and analysis type, example code, and the exact command to run the
+   simulation, then starts kiro-cli once in headless mode with all tools
+   trusted. The task instructs kiro-cli to:
+   - write a Python program that uses the COPASI Python bindings
      (`copasi-basico`) to build and run a simulation, with informative stdout
      and useful plots (e.g. of a species concentration against time);
-   - runs the program and fixes low-level problems such as stack traces or a
-     non-zero exit code (up to 10 fix attempts);
-   - critiques the working program and its outputs (stdout and every plot)
+   - run the program and fix low-level problems such as stack traces or a
+     non-zero exit code (at most 10 fix attempts);
+   - critique the working program and its outputs (stdout and every plot)
      against the question: is it using the right model, clamping the right
      species, and answering the question with the chosen analysis?
-   - updates the program to address its critique and repeats (up to 5 critique
+   - update the program to address its critique and repeat (at most 5 critique
      rounds);
-   - writes its final critique, including remaining limitations, to `NOTES.md`.
+   - write its final critique, including remaining limitations, to `NOTES.md`.
+
+   These steps are instructions to kiro-cli, not something the engine
+   enforces: the engine does not count fix attempts or critique rounds, and
+   cannot see inside the session. What it does enforce is a time limit
+   (`KIRO_TIMEOUT_SECS`, 30 minutes by default; if the session times out, the
+   latest `simulation.py` is used anyway) and that `simulation.py` exists when
+   the session ends. A missing `NOTES.md` is tolerated. The critique here is
+   kiro-cli reviewing its own work, not an independent reviewer. The
+   independent check on the simulation is step 4.
 
 4. The engine runs the final program itself, so the report rests on a run the
    engine observed directly rather than on kiro-cli's account of it. The outputs
    (stdout, stderr, generated plot files) are kept for the later steps. If this
-   run fails, the system stops without writing a report.
+   run fails, the system stops without writing a report. This is the only
+   check of the simulation that the engine enforces. It confirms that the code
+   runs, not that it answers the question.
 
 5. An LMM generates a summary report from the stdout of the final run along
    with its plots (such as plots of species concentration vs. time). The system
@@ -291,8 +305,8 @@ For detailed architecture diagrams and component descriptions, see [architecture
 3. The pipeline:
    - Selects a BioModels model via LLM
    - Chooses an analysis type via LLM
-   - Runs one kiro-cli session that writes, runs, fixes, critiques and refines
-     the COPASI/Python simulation code
+   - Runs one kiro-cli session, instructed to write, run, fix, critique and
+     refine the COPASI/Python simulation code
    - Runs the final simulation itself
    - Generates a markdown summary report and attaches its Appendices
    - Iteratively critiques and improves the report, re-attaching the
@@ -312,7 +326,8 @@ are saved in `runs/<run_id>/plots/`.
 - `prompts.yaml` — LLM prompt templates for model/analysis selection and the report
 - `task-templates/write-copasi-code.md` — The task and workflow given to kiro-cli
 - `engine.py` constants: `model_id`, `MAX_FIX_ATTEMPTS`,
-  `MAX_CODE_CRITIQUE_ITERATIONS`
+  `MAX_CODE_CRITIQUE_ITERATIONS` (the last two are written into the task as
+  limits kiro-cli is asked to respect; the engine does not enforce them)
 - `KIRO_TIMEOUT_SECS` environment variable — Time limit for the kiro-cli session
   (default 1800)
 - `PLOTS_BUCKET` environment variable — Optional S3 bucket. When set, report
