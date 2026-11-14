@@ -312,13 +312,36 @@ cd frontend
 npm install
 ```
 
-### 5. Start the backend
+### 5. Configure AWS credentials for the backend
+
+The backend needs AWS credentials. It calls Amazon Bedrock from the machine it
+runs on (for example to choose the model and the analysis), so the terminal that
+starts it must have working credentials, with access to the Claude model named
+by `model_id` in `engine.py`. Streaming is required, so the identity
+needs `bedrock:InvokeModel` and `bedrock:InvokeModelWithResponseStream`. If you
+set `PLOTS_BUCKET`, it also needs write access to that S3 bucket. The kiro-cli
+API key from step 2 is separate and does not cover this.
+
+Check which identity AWS sees from that terminal:
+
+```bash
+aws sts get-caller-identity   # add --profile <name> if you use a named profile
+```
+
+If you use a named profile, select it with `export AWS_PROFILE=<name>`. A run
+without working credentials fails at its first step, "Model Selection". See
+[Troubleshooting](#troubleshooting) if you get "The security token included in
+the request is invalid".
+
+### 6. Start the backend
+
+Start it from the same terminal, so that it picks up those credentials.
 
 ```bash
 uv run uvicorn backend.app:app --reload --port 8000 --reload-exclude 'runs/'
 ```
 
-### 6. Start the frontend (separate terminal)
+### 7. Start the frontend (separate terminal)
 
 ```bash
 cd frontend
