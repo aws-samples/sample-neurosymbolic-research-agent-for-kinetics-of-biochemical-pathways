@@ -45,7 +45,7 @@ kiro-cli fixes whatever the check finds.
 ## Background 
 According to [Accenture](https://www.accenture.com/us-en/insights/strategic-managed-services/reinvent-operations-with-genai?c=acn_glb_aipoweredoperatmediarelations_14200178&n=mrl_0924), companies with AI-led processes achieve 2.5x higher
 revenue growth, 2.4x greater productivity, and 3.3x greater success at scaling
-generative AI use cases. Also, [McKinsey research](https://www.mckinsey.com/capabilities/tech-and-ai/our-insights/the-economic-potential-of-generative-ai-the-next-productivity-frontier) indicates that generative
+generative AI use cases. Also, [McKinsey research](https://www.mckinsey.com/capabilities/tech-and-ai/our-insights/the-economic-potential-of-generative-ai-the-next-productivity-frontier) indicates that generative
 AI has the potential to automate work activities that absorb 60 to 70 percent
 of employees' time today. ChatGPT Enterprise users report 40-60 minutes of saved
 time per day thanks to AI use ([Exponential View](https://www.exponentialview.co/p/2025-in-25-stats)). Data science, engineering and communications
