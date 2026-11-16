@@ -1,7 +1,29 @@
-.app {
+/* The page is a banner above the app. The shell fills the window, so the banner
+   takes its own height and the app (which sizes its panels from its own height)
+   gets the rest. */
+.app-shell {
   display: flex;
   flex-direction: column;
   height: 100vh;
+}
+
+.app-banner {
+  flex-shrink: 0;
+  /* The same blue as the Start Research button (--brand-blue, in index.css). */
+  background: var(--brand-blue);
+  color: #ffffff;
+  text-align: center;
+  padding: 0.6rem 1rem;
+  font-size: 1rem;
+  font-weight: 600;
+  line-height: 1.4;
+}
+
+.app {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 0;
+  min-height: 0;
   width: 100%;
   max-width: 1280px;
   margin: 0 auto;

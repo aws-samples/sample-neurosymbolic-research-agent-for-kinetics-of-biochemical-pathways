@@ -1,4 +1,6 @@
 :root {
+  /* The brand blue: the Start Research button and the banner share it. */
+  --brand-blue: #0070f3;
   font-family: system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto,
     sans-serif;
   line-height: 1.5;

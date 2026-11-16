@@ -1,7 +1,18 @@
 import { useState, useRef, useEffect, type FormEvent } from "react";
 
+// The stock questions: the example questions from the README, so they are
+// always in the History list. Keep them in step with the README.
 const PRESET_QUESTIONS = [
   "What happens if I knock out MK in the MAPK cascade?",
+  "What is the effect of knocking out MK, and ONLY MK, in the MAPK cascade?",
+  "I'm interested in the MAPK cascade. Is it true that the steady-state " +
+    "concentration of the activated signal, phosphorylated MAPK (MAPK-PP), is " +
+    "most sensitive to the concentration of the initial trigger, MAPKKK " +
+    "activator, rather than internal phosphatase levels?",
+  "In the zinc homeostasis system in E. coli, what is the temporal response of " +
+    "ZntA expression to a sudden pulse of extracellular zinc?",
+  "In the zinc homeostasis system in E. coli, what is the temporal response of " +
+    "ZntA expression to a sudden pulse of intracellular zinc?",
 ];
 
 interface QuestionInputProps {
@@ -15,8 +26,25 @@ export function QuestionInput({ onSubmit, disabled }: QuestionInputProps) {
   const [showHistory, setShowHistory] = useState(false);
   const [history, setHistory] = useState<string[]>([...PRESET_QUESTIONS]);
   const historyRef = useRef<HTMLDivElement>(null);
+  const historyButtonRef = useRef<HTMLButtonElement>(null);
+  // Where the menu opens. It is fixed to the window, because the panel around
+  // it clips anything that sticks out, and it opens downward from the button.
+  const [menuPos, setMenuPos] = useState({ top: 0, right: 0, maxHeight: 300 });
 
-  // Close dropdown when clicking outside
+  const toggleHistory = () => {
+    if (!showHistory && historyButtonRef.current) {
+      const rect = historyButtonRef.current.getBoundingClientRect();
+      const top = rect.bottom + 4;
+      setMenuPos({
+        top,
+        right: window.innerWidth - rect.right,
+        maxHeight: Math.max(120, Math.min(360, window.innerHeight - top - 12)),
+      });
+    }
+    setShowHistory((v) => !v);
+  };
+
+  // Close dropdown when clicking outside, or when the window is resized
   useEffect(() => {
     if (!showHistory) return;
     const handler = (e: MouseEvent) => {
@@ -24,8 +52,13 @@ export function QuestionInput({ onSubmit, disabled }: QuestionInputProps) {
         setShowHistory(false);
       }
     };
+    const close = () => setShowHistory(false);
     document.addEventListener("mousedown", handler);
-    return () => document.removeEventListener("mousedown", handler);
+    window.addEventListener("resize", close);
+    return () => {
+      document.removeEventListener("mousedown", handler);
+      window.removeEventListener("resize", close);
+    };
   }, [showHistory]);
 
   const handleSubmit = (e: FormEvent) => {
@@ -85,13 +118,21 @@ export function QuestionInput({ onSubmit, disabled }: QuestionInputProps) {
           <div style={historyWrapperStyle} ref={historyRef}>
             <button
               type="button"
-              onClick={() => setShowHistory((v) => !v)}
+              ref={historyButtonRef}
+              onClick={toggleHistory}
               style={historyButtonStyle}
             >
               History ▾
             </button>
             {showHistory && (
-              <div style={dropdownStyle}>
+              <div
+                style={{
+                  ...dropdownStyle,
+                  top: menuPos.top,
+                  right: menuPos.right,
+                  maxHeight: menuPos.maxHeight,
+                }}
+              >
                 {history.map((q, i) => (
                   <button
                     key={i}
@@ -179,17 +220,14 @@ const historyButtonStyle: React.CSSProperties = {
 };
 
 const dropdownStyle: React.CSSProperties = {
-  position: "absolute",
-  bottom: "calc(100% + 4px)",
-  right: 0,
+  position: "fixed",
   minWidth: "300px",
-  maxWidth: "500px",
+  maxWidth: "min(560px, calc(100vw - 24px))",
   background: "#fff",
   border: "1px solid #ddd",
   borderRadius: "6px",
   boxShadow: "0 4px 12px rgba(0,0,0,0.15)",
   zIndex: 100,
-  maxHeight: "300px",
   overflowY: "auto",
 };
 
@@ -212,7 +250,7 @@ const buttonStyle: React.CSSProperties = {
   fontSize: "0.9rem",
   fontWeight: 600,
   color: "#fff",
-  backgroundColor: "#0070f3",
+  backgroundColor: "var(--brand-blue)",
   border: "none",
   borderRadius: "4px",
   cursor: "pointer",
