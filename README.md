@@ -43,12 +43,12 @@ kiro-cli fixes whatever the check finds.
 
 
 ## Background 
-According to Accenture[^1], companies with AI-led processes achieve 2.5x higher
+According to [Accenture](https://www.accenture.com/us-en/insights/strategic-managed-services/reinvent-operations-with-genai?c=acn_glb_aipoweredoperatmediarelations_14200178&n=mrl_0924), companies with AI-led processes achieve 2.5x higher
 revenue growth, 2.4x greater productivity, and 3.3x greater success at scaling
-generative AI use cases. Also, McKinsey research[^2] indicates that generative
+generative AI use cases. Also, [McKinsey research](https://www.mckinsey.com/capabilities/tech-and-ai/our-insights/the-economic-potential-of-generative-ai-the-next-productivity-frontier) indicates that generative
 AI has the potential to automate work activities that absorb 60 to 70 percent
 of employees' time today. ChatGPT Enterprise users report 40-60 minutes of saved
-time per day thanks to AI use[^3]. Data science, engineering and communications
+time per day thanks to AI use ([Exponential View](https://www.exponentialview.co/p/2025-in-25-stats)). Data science, engineering and communications
 workers save more than average at 60-80 minutes per day. 
 
 ## The problem 
@@ -60,10 +60,10 @@ equally rightly, will not use it. Worse, patients could be harmed.
 Unfortunately, state-of-the-art large language models (LLMs) and large
 multimodal models (LMMs), while showing a masterful display of the syntax
 of natural (and formal) languages, still hallucinate and reason incorrectly. Despite
-the industry’s reliance on the now-discredited scaling laws[^4], and even
+the industry’s reliance on the now-discredited [scaling laws](https://arxiv.org/pdf/2001.08361), and even
 though today’s models are more powerful and capable than models of even 6
 months ago, the latest models still consistently hallucinate (and, on some
-metrics, they hallucinate worse[^5] than older models).
+metrics, they [hallucinate worse](https://www.nytimes.com/2025/05/05/technology/ai-hallucinations-chatgpt-google.html) than older models).
 
 For us to trust Generative AI chatbots, we must trust that these applications
 are accurate. The industry’s current reliance on scaling laws (i.e., using the
@@ -71,8 +71,8 @@ same technology but using more parameters, training for longer, and on more data
 has not yet provided us a reliable path towards trustworthy systems with fewer
 hallucinations and reasoning errors. 
 
-We can see this problem across industries. An MIT study[^6], for example, found
-that “95% of generative AI pilots fail”. According to Cap Gemini[^7], “trust in
+We can see this problem across industries. [An MIT study](https://www.ciodive.com/news/why-enterprise-ai-pilots-fail/808751/), for example, found
+that “95% of generative AI pilots fail”. According to [Cap Gemini](https://www.capgemini.com/us-en/news/press-releases/trust-and-human-ai-collaboration-set-to-define-the-next-era-of-agentic-ai-unlocking-450-billion-opportunity-by-2028/), “trust in
 fully autonomous AI agents has dropped sharply, from 43% to 27% in [the year
 ending mid-2025]”. 
 
@@ -637,12 +637,3 @@ See [CONTRIBUTING](CONTRIBUTING.md#security-issue-notifications) for more inform
 ## License
 
 This library is licensed under the MIT-0 License. See the [LICENSE](LICENSE) file.
-
-
-[^1]: https://www.accenture.com/us-en/insights/strategic-managed-services/reinvent-operations-with-genai?c=acn_glb_aipoweredoperatmediarelations_14200178&n=mrl_0924
-[^2]: https://www.mckinsey.com/capabilities/tech-and-ai/our-insights/the-economic-potential-of-generative-ai-the-next-productivity-frontier
-[^3]: https://www.exponentialview.co/p/2025-in-25-stats
-[^4]: https://arxiv.org/pdf/2001.08361
-[^5]: https://www.nytimes.com/2025/05/05/technology/ai-hallucinations-chatgpt-google.html
-[^6]: https://www.ciodive.com/news/why-enterprise-ai-pilots-fail/808751/
-[^7]: https://www.capgemini.com/us-en/news/press-releases/trust-and-human-ai-collaboration-set-to-define-the-next-era-of-agentic-ai-unlocking-450-billion-opportunity-by-2028/
