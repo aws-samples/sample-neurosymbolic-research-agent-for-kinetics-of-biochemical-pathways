@@ -10,10 +10,10 @@ PipelineStage = Literal[
     "choose_analysis_type",
     "write_copasi_code",
     "run_code",
-    "summarize_result",
+    "write_report",
     "summary_critique",
     "evaluate_summary_critique",
-    "implement_summary_critique",
+    "fix_report",
     "generate_final_summary",
 ]
 

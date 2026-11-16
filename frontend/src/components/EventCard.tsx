@@ -12,11 +12,11 @@ const STAGE_LABELS: Record<PipelineStage, string> = {
   choose_analysis_type: "Analysis Type",
   write_copasi_code: "Write, Run & Refine Code (kiro-cli)",
   run_code: "Run Code",
-  summarize_result: "Summarize Result",
-  summary_critique: "Summary Critique",
-  evaluate_summary_critique: "Evaluate Summary Critique",
-  implement_summary_critique: "Implement Summary Critique",
-  generate_final_summary: "Final Summary",
+  write_report: "Write & Review Report (kiro-cli)",
+  summary_critique: "Independent Report Check (Opus)",
+  evaluate_summary_critique: "Evaluate Report Check",
+  fix_report: "Fix Report (kiro-cli)",
+  generate_final_summary: "Final Report",
 };
 
 function stageName(stage: PipelineStage): string {

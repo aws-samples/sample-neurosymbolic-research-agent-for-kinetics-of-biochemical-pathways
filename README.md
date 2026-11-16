@@ -36,9 +36,10 @@ simulations. The research agent uses a large language model (LLM) to select
 appropriate [BioModels](https://www.biomodels.org) models, and a single
 [kiro-cli](https://kiro.dev/cli/) session to write, run, fix, critique, and
 refine COPASI simulation code. The system then executes the final simulation
-itself and uses a large multimodal model (LMM) to convert the results of the
-simulation (both textual outputs and plots) into a human-readable research
-report.
+itself, and a second kiro-cli session turns the results (both textual outputs
+and plots) into a human-readable research report. A large multimodal model
+(LMM) that never sees those sessions then checks the report independently, and
+kiro-cli fixes whatever the check finds.
 
 
 ## Background 
@@ -95,8 +96,10 @@ session.
 2. the engine executes the final Python code itself and gathers up its outputs
 (stdout, stderr, generated plots).
 
-3. an LMM inference analyzes the outputs (including the plots) to produce a
-summary report.
+3. a second kiro-cli session writes a report from the outputs (including the
+plots) and reviews it against them. The engine adds the report's Appendices,
+and an independent LMM check (Claude Opus) critiques the report. If it finds
+problems, a further kiro-cli call fixes them.
 
 Our goal is to build a reliable system (an accurate GenAI application) from a
 hybrid collection of unreliable components (LLMs that hallucinate and reason
@@ -140,9 +143,17 @@ This framework has the following main components:
      and useful plots (e.g. of a species concentration against time);
    - run the program and fix low-level problems such as stack traces or a
      non-zero exit code (at most 10 fix attempts);
+   - for a time course, run it until the reported species have settled: pick a
+     duration that suits the model's timescale (not the example code's), have
+     the program print a `Settling check: <species> settled=<yes|no> ...` line
+     for each reported species, and double the duration and rerun while any
+     species has not settled (at most 5 times). A species counts as settled
+     when it changes by less than 0.1% of its largest value over the last 10%
+     of the run;
    - critique the working program and its outputs (stdout and every plot)
      against the question: is it using the right model, clamping the right
-     species, and answering the question with the chosen analysis?
+     species, answering the question with the chosen analysis, and have the
+     species settled?
    - update the program to address its critique and repeat (at most 5 critique
      rounds);
    - write its final critique, including remaining limitations, to `NOTES.md`.
@@ -161,28 +172,58 @@ This framework has the following main components:
    (stdout, stderr, generated plot files) are kept for the later steps. If this
    run fails, the system stops without writing a report. This is the only
    check of the simulation that the engine enforces. It confirms that the code
-   runs, not that it answers the question.
+   runs, not that it answers the question. The engine also reads the
+   `Settling check` lines the simulation printed in this run. If any species is
+   marked `settled=no`, the final event of the run names it. The engine only
+   reads what the program printed: it cannot tell whether the program computed
+   those lines honestly, and it does not complain when there are none, which is
+   normal for a steady-state or sensitivity analysis.
 
-5. An LMM generates a summary report from the stdout of the final run along
-   with its plots (such as plots of species concentration vs. time). The system
-   uses an LMM, rather than an LLM, so it can analyze the plots. The engine then
-   adds the report's Appendices itself: the simulation's source code, stdout,
-   stderr (if any) and every plot.
+5. A second kiro-cli session writes the report. The engine gives it a sandbox
+   holding the evidence (`simulation.py`, `stdout.txt`, `stderr.txt` if any, and a
+   copy of every plot) and a task (`task-templates/write-report.md`) that
+   instructs it to open every plot, write `report.md` from that evidence, and
+   then review it as a skeptical reader: does it answer the question, does
+   every number match the stdout, every statement about the method match the
+   code, every statement about a plot match the plot, and does anything it says
+   about steady state match the `Settling check` lines? A report must not call
+   values steady-state values when a species is marked `settled=no`. As in step
+   3, these are instructions, not something the engine enforces. The engine
+   enforces the time limit and that `report.md` exists afterwards. The session writes
+   only the report body. The engine then adds the report's Appendices itself:
+   the simulation's source code, stdout, stderr (if any) and every plot.
 
-6. An LMM critiques the (markdown) report relative to the original question,
-   the simulation code and the simulation outputs: does the summary accurately
-   summarize the simulation that was actually run? The critic is given the
-   plots as images, so it can check each figure and its caption. It has no
-   tools, so the engine first checks every inline image link in the report
-   itself and tells the critic which links load and which are broken.
+6. An independent check critiques the whole report. It is a separate LMM call
+   (Claude Opus on Bedrock) that never sees kiro-cli's session, so unlike the
+   reviews inside steps 3 and 5 it is not the author checking its own work. It
+   asks whether the report answers the question and accurately reflects the
+   simulation code and the stdout, including whether it says accurately if the
+   simulation had settled. The critic is given the plots as images, so
+   it can check each figure and its caption. It has no tools, so the engine first
+   checks every inline image link in the report itself and tells the critic
+   which links load and which are broken.
 
 7. An LLM inference categorizes the critique as “needs work” or “doesn’t need
    work”.
 
-8. If the report needs work, an LLM implements the improvements detailed in the
-   critique, and steps 6-8 repeat (up to 5 rounds). After each rewrite the
-   engine re-attaches its own Appendices, so a rewrite cannot drop or alter the
-   source code, stdout or plots.
+8. If the report needs work, a second kiro-cli call fixes it. It gets the
+   critique and the same evidence, checks each point against the evidence, and
+   edits `report.md` in place, so parts the critique did not question are not
+   rewritten. If it believes a point is wrong, it leaves the text alone and
+   explains why in `RESPONSE.md`. Then steps 6-8 repeat. The engine enforces a
+   limit of 2 fix rounds (`MAX_REPORT_FIX_ROUNDS`). If the check still flags
+   issues after that, the run fails: no report is delivered, the run ends with
+   a `run_error` event of type `ReportCheckFailed` that carries the last
+   critique and the path of the last draft, and both are saved in the run
+   folder (the draft as the latest `report` artifact, the critique as
+   `unresolved-report-critique`). Setting the environment variable
+   `DELIVER_UNRESOLVED_REPORT=1` changes this: the report is delivered anyway,
+   with a warning at the top of the report, the critique it did not resolve
+   first in the Appendices, and a final progress event that says the check
+   still flags issues and carries the critique. The critique is still saved as
+   an artifact. After every fix the engine
+   re-attaches its own Appendices, so a fix cannot drop or alter the source
+   code, stdout or plots.
 
 ## Detailed architecture
 
@@ -190,8 +231,9 @@ The application has three layers:
 
 - **Engine** (`engine.py`, `utils.py`) — The core research pipeline. Uses
   Strands Agents SDK with Claude (via Amazon Bedrock) for model and analysis
-  selection and report writing, and drives kiro-cli in headless mode for
-  simulation code generation, execution, and refinement.
+  selection and for the independent report check, and drives kiro-cli in
+  headless mode for simulation code generation, execution and refinement, and
+  for writing and fixing the report.
 - **Backend** (`backend/`) — A FastAPI server that wraps the engine, emitting
   structured JSON events over Server-Sent Events (SSE) so the frontend can show
   real-time progress.
@@ -210,7 +252,9 @@ The application has three layers:
 ├── assets/
 │   └── draw_top_level_arch.py  # Regenerates top-level-arch.png
 ├── task-templates/
-│   └── write-copasi-code.md  # Task and workflow handed to kiro-cli
+│   ├── write-copasi-code.md  # Task and workflow handed to kiro-cli for the simulation
+│   ├── write-report.md       # Task for the kiro-cli session that writes the report
+│   └── fix-report.md         # Task for the kiro-cli call that fixes a flagged report
 ├── tests/                    # pytest suite (kiro-cli and Bedrock stubbed)
 ├── requirements.txt          # Python dependencies
 ├── pyproject.toml            # uv project config
@@ -362,28 +406,49 @@ For detailed architecture diagrams and component descriptions, see [architecture
    - Runs one kiro-cli session, instructed to write, run, fix, critique and
      refine the COPASI/Python simulation code
    - Runs the final simulation itself
-   - Generates a markdown summary report and attaches its Appendices
-   - Iteratively critiques and improves the report, re-attaching the
-     Appendices after each rewrite
+   - Runs a second kiro-cli session that writes the report body and reviews it
+     against the evidence, then attaches the Appendices itself
+   - Checks the report independently (Claude Opus). If the check flags
+     problems, a further kiro-cli call fixes them and the check runs again, at
+     most 2 times
 4. Each step emits structured events streamed to the frontend via SSE
 5. The final HTML report renders in the bottom panel with tables, images, and collapsible sections
 
-Each run's artifacts are written to `runs/<run_id>/`. The kiro-cli session works
-in `runs/<run_id>/<n>-sandbox/` (its `TASK.md`, `simulation.py`, `NOTES.md` and
-trial plots); the plots used in the report come from the engine's final run and
-are saved in `runs/<run_id>/plots/`.
+Each run's artifacts are written to `runs/<run_id>/`. The kiro-cli sessions work
+in numbered sandboxes, `runs/<run_id>/<n>-sandbox/`. The simulation session's
+holds `TASK.md`, `simulation.py`, `NOTES.md` and trial plots. The report
+session's holds `TASK.md`, copies of the evidence (`simulation.py`, `stdout.txt`,
+`stderr.txt` if any, `plots/`) and `report.md`. Each fix call gets its own
+sandbox with the current `report.md` and the critique. The plots used in the
+report come from the engine's final run and are saved in
+`runs/<run_id>/plots/`.
 
 ## Configuration
 
 - `curated-models.yaml` — BioModels IDs and descriptions available for selection
 - `analysis-types.yaml` — Analysis types the agent can perform
-- `prompts.yaml` — LLM prompt templates for model/analysis selection and the report
+- `prompts.yaml` — LLM prompt templates for model/analysis selection and the
+  independent report check
 - `task-templates/write-copasi-code.md` — The task and workflow given to kiro-cli
+  for the simulation
+- `task-templates/write-report.md` and `task-templates/fix-report.md` — The
+  tasks given to kiro-cli for writing the report and for fixing it after the
+  independent check
 - `engine.py` constants: `model_id`, `MAX_FIX_ATTEMPTS`,
-  `MAX_CODE_CRITIQUE_ITERATIONS` (the last two are written into the task as
-  limits kiro-cli is asked to respect; the engine does not enforce them)
-- `KIRO_TIMEOUT_SECS` environment variable — Time limit for the kiro-cli session
-  (default 1800)
+  `MAX_CODE_CRITIQUE_ITERATIONS` and `MAX_REPORT_SELF_REVIEW_ROUNDS` (these
+  three are written into the tasks as limits kiro-cli is asked to respect; the
+  engine does not enforce them), and `MAX_REPORT_FIX_ROUNDS` (the number of
+  kiro-cli fix calls after the independent check, default 2; the engine
+  enforces this one)
+- `KIRO_TIMEOUT_SECS` environment variable — Time limit for each kiro-cli
+  session or call (default 1800)
+- `DELIVER_UNRESOLVED_REPORT` environment variable — What happens when the
+  independent check still flags the report after the fix rounds. Unset (the
+  default), the run fails. Set to `1` (or `true`, `yes`, `on`), the report is
+  delivered anyway with a warning at the top of the report and a final progress
+  event that says the check still flags issues. The check is an LLM and can be
+  wrong, so this setting trades a possible false alarm for a possibly
+  unreliable report.
 - `PLOTS_BUCKET` environment variable — Optional S3 bucket. When set, report
   plots are uploaded to `s3://$PLOTS_BUCKET/plots/<file>.png`. When unset
   (the default), nothing is uploaded.
@@ -403,10 +468,15 @@ uv run --with pytest pytest tests
 ```
 
 The tests replace kiro-cli and Bedrock with stubs, so they need neither
-kiro-cli nor AWS access. They check the task given to kiro-cli, how its output
-is read back, the engine's final run of the simulation, plot upload and link
-settings, that the report's Appendices survive the critique loop, and what the
-report critic is given (plots and link-check results).
+kiro-cli nor AWS access. They check the tasks given to kiro-cli and how its
+output is read back, the engine's final run of the simulation, plot upload and
+link settings, what the report sessions are given, the engine-enforced limit on
+fix rounds, that the report's Appendices survive a fix and render as code blocks
+(including code that itself contains backtick fences), the flagging of
+unsettled species, the `DELIVER_UNRESOLVED_REPORT` setting, the warning at the
+top of a report that goes out with open warnings (and that the critic and
+kiro-cli never see it), what the independent critic is given (plots and
+link-check results), and the progress events the frontend receives.
 
 To regenerate `top-level-arch.png` after changing the pipeline, edit and run:
 
@@ -467,6 +537,48 @@ slow models, raise `KIRO_TIMEOUT_SECS`.
 engine's own run of `simulation.py` exited non-zero, so no report was written.
 Read `runs/<run_id>/<n>-sandbox/NOTES.md` and the `*_run-python-code.yaml`
 artifact for the error.
+
+**`kiro-cli (exit code ...) did not produce report.md`** — a report session or
+fix call ended without writing `report.md` (for example kiro-cli failed to
+start or was interrupted). Its output is in `runs/<run_id>/*_kiro-cli-stdout.txt`
+and `*_kiro-cli-stderr.txt`. A timeout alone does not cause this: the latest
+`report.md` is used if there is one.
+
+**`ReportCheckFailed: The independent check still flags issues with the report after
+2 fix rounds, so the run failed`** (a `run_error` event) — the report was
+written and fixed the maximum number of times (`MAX_REPORT_FIX_ROUNDS`), and the
+independent check still found problems, so no report is delivered. The message
+holds the last critique and the path of the last draft
+(`runs/<run_id>/<n>_report.md`, with its `.html`). The critique is also saved as
+`runs/<run_id>/*_unresolved-report-critique.md`. Read the critique against the
+draft. The check can be wrong, and kiro-cli may have rejected a point for a good
+reason: its reasons are in `*_fix_report-response.md`. If the critique is wrong,
+the draft is usable as it stands. To allow more fix rounds, raise
+`MAX_REPORT_FIX_ROUNDS` in `engine.py`. To deliver such reports instead of
+failing, set `DELIVER_UNRESOLVED_REPORT=1` before starting the backend.
+
+**`Final report ready, but the independent check still flags issues`** (the last
+progress event of a run, only with `DELIVER_UNRESOLVED_REPORT` set) — the report
+was delivered, but the independent check still found problems after the fix
+rounds. The report starts with a warning block that says so, and its Appendices
+begin with the critique (as a text block), so the warning travels with the
+report if it is copied out of the run folder. The event carries the critique
+too, and the same text is in `runs/<run_id>/*_unresolved-report-critique.md`.
+Read the critique against the report before relying on the report. The event
+and the warning can also name unsettled species, joined by "and". The warning
+and the critique appendix are added after the checks, so the latest
+`runs/<run_id>/<n>_report.md` is the version that was delivered.
+
+**`Final report ready, but N species had not settled in the final run (...)`**
+(the last progress event of a run) — the simulation's own `Settling check` lines
+mark those species `settled=no`, so their final values are not steady-state
+values. The event lists each species with its change over the last 10% of the
+run, and the same list is in `runs/<run_id>/*_unsettled-species.txt`. The report
+should say so too, but check that it does: the engine also puts a warning block
+at the top of the report that names the species. The usual causes are a very slow
+process, an oscillation, or kiro-cli stopping at its limit of 5 duration
+doublings. Unlike a failed check, this does not fail the run: the report is
+delivered.
 
 ## Screenshots
 

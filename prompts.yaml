@@ -36,6 +36,10 @@ generate_summary_critique_opening: |
     The plots themselves follow the report, so you can check that each figure's
     caption and the text describe what the plot actually shows.
 
+    6/ If the stdout above contains `Settling check` lines, does the report say
+    accurately whether the simulation had settled? In particular, does it avoid
+    calling values steady-state values when a species is marked `settled=no`?
+
     Here is the summary report for you to analyze:
 
     <<<<<markdown
@@ -61,23 +65,6 @@ evaluate_summary_critique: |
     Here is the critique:
     
     {critique}
-implement_summary_critique: |
-    I want you to take a summary report and a critique of that report and return a
-    modified version of the report that addresses all of the issues in the critique.
-
-    <<<<<<markdown
-    {report_md}
-    >>>>>>
-
-    ```critique
-    {critique}
-    ```
-
-    You must return your answer like this:
-
-    ```result
-    ...
-    ```
 choose_model: |
     Given the following description of a biological pathway:
     
@@ -101,32 +88,6 @@ choose_model: |
     ```result
     None
     ```
-summarize_result_part1: |
-    I will soon ask you to generate a concise markdown report that summarizes the following analysis.
-
-    The original question was
-
-    ```question
-    {question}
-    ```
-
-    I told you to use the following BioModels model:
-
-    ```model
-    {model_desc}
-    ```
-
-    and to do the following analysis:
-
-    ```analysis
-    {analysis_desc}
-    ```
-    
-    You wrote a Python program, when I ran it I got the following on stdout:
-    
-    ```stdout
-    {stdout}
-    ```
 summarize_result_one_plot: |
     
     ### Plot #{i:,}:
@@ -138,37 +99,37 @@ summarize_result_source_code: |
     <details>
     <summary>Click here to see the Python source code for the simulation</summary>
     
-    <<<<<python
+    {fence}python
     {code}
-    >>>>>python
+    {fence}
     </details>
 summarize_result_stdout: |
     ### Stdout
     <details>
     <summary>Click to see the output (stdout) of the simulation</summary>
     
-    ```
+    {fence}text
     {stdout}
-    ```
+    {fence}
     </details>
 summarize_result_stderr: |
     ### Stderr
     <details>
     <summary>Click to see the stderr from the simulation</summary>
     
-    ```
+    {fence}text
     {stderr}
-    ```
+    {fence}
     </details>
-summarize_result_part2: |
-    Given all the information above, I want you to generate a MarkDown report that
-    is a concise summary of all the key information in this analysis.
+summarize_result_unresolved_critique: |
+    ### Independent check: last critique
+    <details>
+    <summary>Click to see the critique that this report did not resolve</summary>
     
-    Return your result like this:
-    
-    ```result
-    ...
-    ```
+    {fence}text
+    {critique}
+    {fence}
+    </details>
 choose_analysis_type: |
     Given the following question:
     

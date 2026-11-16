@@ -21,12 +21,13 @@ graph TB
         CA[Choose Analysis Type]
         WC[Write, Run, Fix, Critique<br/>and Refine Code<br/>one kiro-cli session]
         RC[Final Run of Code]
-        SR[Summarize Result]
+        WR[Write and Review Report<br/>one kiro-cli session]
         AP[Build Appendices<br/>code, stdout, plots]
         LC[Check Image Links]
-        SC[Summary Critique]
-        IS[Implement Summary Critique]
-        GFS[Generate Final Summary Loop]
+        SC[Independent Report Critique]
+        EV[Evaluate Critique]
+        FR[Fix Report<br/>one kiro-cli call]
+        GFS[Final Report Loop<br/>max 2 fix rounds]
     end
 
     subgraph External["External Services"]
@@ -48,23 +49,25 @@ graph TB
     IRG --> RC
     IRG --> GFS
 
-    GFS --> SR
-    GFS --> AP
+    GFS --> WR
+    WR -->|report body| AP
+    AP -->|full report| SC
     GFS --> LC
-    GFS --> SC
-    GFS --> IS
     LC -->|link results| SC
-    IS -->|rewritten report| AP
+    SC --> EV
+    EV -->|needs changes| FR
+    FR -->|fixed body| AP
 
     CM -->|Strands Agent| Bedrock
     CA -->|Strands Agent| Bedrock
-    SR -->|Bedrock API| Bedrock
     SC -->|Strands Agent<br/>text + plot images| Bedrock
-    IS -->|Strands Agent| Bedrock
+    EV -->|Strands Agent| Bedrock
 
     WC -->|subprocess| KiroCLI
+    WR -->|subprocess| KiroCLI
+    FR -->|subprocess| KiroCLI
 
-    SR -.->|upload plots if PLOTS_BUCKET set| S3
+    GFS -.->|upload plots if PLOTS_BUCKET set| S3
     S3 -.-> CF
     CF -.->|serve images| UI
     PL -->|serve images by default| UI
@@ -97,7 +100,7 @@ sequenceDiagram
     Note over K: TASK.md instructs kiro-cli to loop. The engine does not enforce<br/>the loop or its limits, only the timeout and that<br/>simulation.py exists afterwards
     loop Inside kiro-cli, as instructed (self-review)
         K->>K: Write / update simulation.py
-        K->>K: Run it, fix errors
+        K->>K: Run it, fix errors, run longer until the species settle
         K->>K: Critique stdout + plots
     end
     K->>K: Write NOTES.md (final critique)
@@ -110,26 +113,45 @@ sequenceDiagram
         E-->>F: SSE: run_error (no report is written)
     end
 
-    Note over E: Phase 4: Report Generation & Refinement Loop
-    E->>LLM: Summarize results + plots
+    Note over E: Phase 4: Report (one kiro-cli session) and independent check
     opt PLOTS_BUCKET is set
         E->>S3: Upload plot images
     end
+    E->>K: Create report sandbox (evidence + TASK.md)
+    Note over K: TASK.md instructs kiro-cli to write report.md and review it.<br/>The engine enforces only the timeout and that report.md exists
+    K->>K: Write report.md, review it against the evidence
+    E-->>F: SSE: stage_start/complete (write_report)
     E->>E: Attach engine-built Appendices (code, stdout, plots)
-    E-->>F: SSE: stage_complete (summarize_result)
-    loop Until summary passes critique (max 5 rounds)
+    loop Until the check passes, at most 2 fix rounds (enforced by the engine)
         E->>E: Check every inline image link
-        E->>LLM: Critique summary (report, link results, plot images)
+        E->>LLM: Independent critique (report, link results, plot images)
         E-->>F: SSE: stage_complete (summary_critique)
+        E->>LLM: Does the critique call for changes?
+        E-->>F: SSE: stage_complete (evaluate_summary_critique)
         alt Critique requires changes
-            E->>LLM: Implement summary critique
+            E->>K: New sandbox with report.md, the critique and the evidence
+            K->>K: Check each point, edit report.md in place
             E->>E: Re-attach engine-built Appendices
-            E-->>F: SSE: stage_complete (implement_summary_critique)
+            E-->>F: SSE: stage_complete (fix_report)
         end
     end
-
-    E-->>F: SSE: run_complete (report_html, report_markdown)
-    F->>U: Render HTML report with images from PLOTS_BASE_URL (backend or CloudFront)
+    alt The check still flags issues after the last fix
+        alt DELIVER_UNRESOLVED_REPORT is not set (the default)
+            E-->>F: SSE: run_error (ReportCheckFailed) with the last critique and the path of the last draft
+            Note over E,F: No report is delivered. The draft and the critique stay in the run folder
+        else DELIVER_UNRESOLVED_REPORT is set
+            E->>E: Add a warning block to the top of the report and the critique to the Appendices
+            E-->>F: SSE: stage_complete (generate_final_summary) saying the check still flags issues, with the critique
+            E-->>F: SSE: run_complete (report_html, report_markdown)
+        end
+    else The check passed
+        opt Species did not settle
+            E->>E: Add a warning block naming them to the top of the report
+            E-->>F: SSE: stage_complete (generate_final_summary) naming the unsettled species
+        end
+        E-->>F: SSE: run_complete (report_html, report_markdown)
+        F->>U: Render HTML report with images from PLOTS_BASE_URL (backend or CloudFront)
+    end
 ```
 
 ## Component Responsibilities
@@ -142,10 +164,10 @@ sequenceDiagram
 | RunManager | `backend/run_manager.py` | Lifecycle management, SSE formatting |
 | EngineEventAdapter | `backend/event_adapter.py` | Thread-to-async bridge, event queue |
 | InstrumentedReportGenerator | `backend/event_adapter.py` | Subclass that emits structured events |
-| ReportGenerator | `engine.py` | Core pipeline: model/analysis selection, kiro-cli session, final run, report and its Appendices, image-link check, critique loop |
+| ReportGenerator | `engine.py` | Core pipeline: model/analysis selection, the kiro-cli simulation session, final run, the kiro-cli report session and fix calls, the Appendices, image-link check and the independent check loop |
 | Utilities | `utils.py` | Bedrock calls, S3, YAML, code execution |
-| Task Templates | `task-templates/` | The task and workflow given to kiro-cli |
-| Prompt Templates | `prompts.yaml` | LLM prompt templates for selection and the report |
+| Task Templates | `task-templates/` | The tasks given to kiro-cli: write the simulation, write the report, fix the report |
+| Prompt Templates | `prompts.yaml` | LLM prompt templates for selection and the independent report check |
 | Diagram script | `assets/draw_top_level_arch.py` | Regenerates `top-level-arch.png` |
 
 ## Event Types
@@ -156,28 +178,47 @@ sequenceDiagram
 | `stage_complete` | Pipeline stage finishes | `stage`, `message`, `result_summary` |
 | `code_execution` | The engine runs the final simulation | `code`, `stdout`, `stderr`, `error_message`, `duration_secs` |
 | `run_complete` | Pipeline succeeds | `report_html`, `report_markdown` |
-| `run_error` | Pipeline fails | `error_type`, `error_message` |
+| `run_error` | Pipeline fails, for example the final run fails or the independent check still flags the report after the fix rounds (`ReportCheckFailed`, with the last critique and the draft's path in the message, unless `DELIVER_UNRESOLVED_REPORT` is set) | `error_type`, `error_message` |
 
 ## Sandbox Pattern (kiro-cli)
 
-For simulation code, the engine creates one numbered sandbox directory and runs
-a single kiro-cli session in it:
+The engine creates a numbered sandbox directory for each kiro-cli session or
+call and runs kiro-cli in it: one for the simulation, one for the report, and
+one for each fix call after the independent check flags the report:
 
 ```
 runs/{run_id}/
-├── 0-sandbox/
+├── 0-sandbox/           # simulation session
 │   ├── TASK.md          # Task + write/run/fix/critique workflow for kiro-cli
 │   ├── simulation.py    # Final simulation code
 │   ├── NOTES.md         # kiro-cli's final critique and limitations
 │   └── plots/           # Plots from kiro-cli's trial runs
 ├── 2_kiro-cli-stdout.txt
 ├── 3_kiro-cli-stderr.txt
+├── <n>-sandbox/         # report session
+│   ├── TASK.md          # Task: write report.md, review it against the evidence
+│   ├── simulation.py    # Copies of the evidence: the code, its stdout and
+│   ├── stdout.txt       # stderr (if any) and every plot
+│   ├── stderr.txt
+│   ├── plots/
+│   └── report.md        # The report body, without Appendices
+├── <m>-sandbox/         # a fix call, only if the independent check flagged issues
+│   ├── TASK.md          # Includes the critique
+│   ├── (the same evidence)
+│   ├── report.md        # The report being fixed, edited in place
+│   └── RESPONSE.md      # Only if kiro-cli rejected a point of the critique
+├── *_report.md / *_report.html      # Every draft of the report, the last one is final
+├── *_unresolved-report-critique.md  # Only if the independent check still flagged the report
+│                                    # after the last fix (the run failed, or was delivered
+│                                    # anyway because DELIVER_UNRESOLVED_REPORT is set)
+├── *_unsettled-species.txt          # Only if the final run marked species settled=no
 ├── plots/               # Plots from the engine's final run (used in the report)
 └── ...
 ```
 
 `kiro-cli` runs in headless mode (`--no-interactive --trust-all-tools`) within
-the sandbox directory, reads `TASK.md`, and runs the simulation with the
-engine's Python interpreter. Simulations save plots to the directory in the
-`PLOTS_DIR` environment variable: kiro-cli's trial runs use `<sandbox>/plots`,
-and the engine's final run uses `runs/{run_id}/plots`.
+the sandbox directory and reads `TASK.md`. In the simulation session it runs
+the simulation with the engine's Python interpreter. Simulations save plots to
+the directory in the `PLOTS_DIR` environment variable: kiro-cli's trial runs use
+`<sandbox>/plots`, and the engine's final run uses `runs/{run_id}/plots`. The
+report sessions never run code: they read the evidence and write `report.md`.

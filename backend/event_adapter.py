@@ -94,56 +94,82 @@ class InstrumentedReportGenerator:
                                     + (f" error={error_mesg[:100]}" if error_mesg and error_mesg.strip() else ""))
                 return stdout, stderr, error_mesg
 
-            def _summarize_result(self, biomodel_id: str, analysis_type: str,
-                                  code: str, stdout: str, stderr: str,
-                                  plot_files):
-                adapter._emit_event("stage_start", stage="summarize_result",
-                                    message="Summarizing results...")
-                result = super()._summarize_result(
+            def _write_report(self, biomodel_id: str, analysis_type: str,
+                              code: str, stdout: str, stderr: str, plot_files):
+                adapter._emit_event("stage_start", stage="write_report",
+                                    message="kiro-cli is writing and reviewing the report...")
+                result = super()._write_report(
                     biomodel_id, analysis_type, code, stdout, stderr, plot_files)
-                adapter._emit_event("stage_complete", stage="summarize_result",
-                                    message="Results summarized",
+                adapter._emit_event("stage_complete", stage="write_report",
+                                    message="Report written and reviewed by kiro-cli",
                                     result_summary=str(result)[:200] if result else "")
                 return result
 
             def _generate_summary_critique(self, code: str, stdout: str,
                                            analysis_type: str, report_md: str) -> str:
                 adapter._emit_event("stage_start", stage="summary_critique",
-                                    message="Generating summary critique...")
+                                    message="Independent check: generating report critique...")
                 result = super()._generate_summary_critique(
                     code, stdout, analysis_type, report_md)
                 adapter._emit_event("stage_complete", stage="summary_critique",
-                                    message="Summary critique generated",
+                                    message="Report critique generated",
                                     result_summary=str(result) if result else "")
                 return result
 
             def _evaluate_summary_critique(self, report_md: str, critique: str) -> bool:
                 adapter._emit_event("stage_start", stage="evaluate_summary_critique",
-                                    message="Evaluating summary critique...")
+                                    message="Evaluating report critique...")
                 result = super()._evaluate_summary_critique(report_md, critique)
                 adapter._emit_event("stage_complete", stage="evaluate_summary_critique",
-                                    message="Summary critique evaluated",
+                                    message="Report critique evaluated",
                                     result_summary=f"needs_changes={result}")
                 return result
 
-            def _implement_summary_critique(self, report_md: str, critique: str) -> str:
-                adapter._emit_event("stage_start", stage="implement_summary_critique",
-                                    message="Implementing summary critique...")
-                result = super()._implement_summary_critique(report_md, critique)
-                adapter._emit_event("stage_complete", stage="implement_summary_critique",
-                                    message="Summary critique implemented",
-                                    result_summary=str(result) if result else "")
+            def _fix_report(self, biomodel_id: str, analysis_type: str, code: str,
+                            stdout: str, stderr: str, plot_files,
+                            report_body: str, critique: str) -> str:
+                adapter._emit_event("stage_start", stage="fix_report",
+                                    message="kiro-cli is fixing the report...")
+                result = super()._fix_report(
+                    biomodel_id, analysis_type, code, stdout, stderr, plot_files,
+                    report_body, critique)
+                adapter._emit_event("stage_complete", stage="fix_report",
+                                    message="Report fixed by kiro-cli",
+                                    result_summary=str(result)[:200] if result else "")
                 return result
 
             def _generate_final_summary(self, biomodel_id: str, analysis_type: str,
                                         code: str, stdout: str, stderr: str,
                                         plot_files):
                 adapter._emit_event("stage_start", stage="generate_final_summary",
-                                    message="Generating final summary...")
+                                    message="Writing the report and checking it independently...")
                 result = super()._generate_final_summary(
                     biomodel_id, analysis_type, code, stdout, stderr, plot_files)
-                adapter._emit_event("stage_complete", stage="generate_final_summary",
-                                    message="Final summary generated")
+                # Without DELIVER_UNRESOLVED_REPORT an unresolved independent check
+                # never gets here: it raises ReportCheckFailed, which the run
+                # reports as a run_error event.
+                unresolved = self._unresolved_critique
+                unsettled = self._unsettled_species
+                if unresolved or unsettled:
+                    problems, details = [], []
+                    if unsettled:
+                        names = ", ".join(s for s, _ in unsettled)
+                        problems.append(f"{len(unsettled)} species had not settled "
+                                        f"in the final run ({names})")
+                        details.append(
+                            "Not settled at the end of the final run (change over the "
+                            "last 10% of the run): "
+                            + ", ".join(f"{s} ({c})" for s, c in unsettled))
+                    if unresolved:
+                        problems.append("the independent check still flags issues")
+                        details.append(str(unresolved))
+                    adapter._emit_event(
+                        "stage_complete", stage="generate_final_summary",
+                        message="Final report ready, but " + " and ".join(problems),
+                        result_summary="\n\n".join(details))
+                else:
+                    adapter._emit_event("stage_complete", stage="generate_final_summary",
+                                        message="Final report ready")
                 return result
 
         # Share the adapter's run ID so SSE events, the run folder and the

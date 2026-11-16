@@ -1,5 +1,5 @@
-"""Tests for the report critique loop: Appendices survive LLM rewrites, and
-the critic gets real plots plus the engine's own image-link check.
+"""Tests for what the independent report critic is given: the plots as images,
+plus the engine's own check of every inline image link.
 
 Bedrock is replaced by stubs, so nothing here calls AWS.
 
@@ -23,46 +23,12 @@ PNG = b"\x89PNG\r\n\x1a\n fake"
 def gen(tmp_path, monkeypatch):
     monkeypatch.chdir(REPO)
     monkeypatch.setattr(engine, "RUNS_DIR", tmp_path / "runs")
-    monkeypatch.setattr(engine, "PLOTS_BUCKET", None)
-    monkeypatch.setattr(engine, "invoke_model",
-                        lambda model_id, body: "```result\n# Report\nBody text.\n```")
     g = engine.ReportGenerator("What is the effect of knocking out MK?")
     plot = g._run_dir / "plots" / "abc.png"
     plot.write_bytes(PNG)
     g.test_plot = plot
     g.test_stdout = f"MK_PP: 0\nPlot generated: {plot}\n"
     return g
-
-
-def test_appendices_survive_rewrites_that_drop_or_change_them(gen, monkeypatch):
-    rewrites = iter([
-        "charset: UTF-8\n\n# Report v2\n",                                   # drops them
-        "charset: UTF-8\n\n# Report v3\n\n## Appendices\nI rewrote the code.\n",  # alters them
-    ])
-    monkeypatch.setattr(gen, "_generate_summary_critique", lambda *a: "fix it")
-    verdicts = iter([True, True, False])
-    monkeypatch.setattr(gen, "_evaluate_summary_critique", lambda *a: next(verdicts))
-    monkeypatch.setattr(gen, "_implement_summary_critique", lambda *a: next(rewrites))
-
-    (_, report_md), _ = gen._generate_final_summary(
-        "BIOMD0000000595", "Knock_out_analysis", code="print('sim')",
-        stdout=gen.test_stdout, stderr="", plot_files=[gen.test_plot])
-
-    assert "# Report v3" in report_md
-    assert report_md.count("## Appendices") == 1
-    assert "I rewrote the code." not in report_md
-    assert "print('sim')" in report_md                     # source code appendix
-    assert "MK_PP: 0" in report_md                         # stdout appendix
-    assert f"{gen._plots_base_url}abc.png" in report_md    # plot appendix
-
-
-def test_first_report_has_appendices_once(gen):
-    report = gen._summarize_result("BIOMD0000000595", "Knock_out_analysis",
-                                   code="print('sim')", stdout=gen.test_stdout,
-                                   stderr="", plot_files=[gen.test_plot])
-    assert report.startswith("charset: UTF-8")
-    assert report.count("## Appendices") == 1
-    assert report.index("Body text.") < report.index("## Appendices")
 
 
 def test_image_link_check(gen):

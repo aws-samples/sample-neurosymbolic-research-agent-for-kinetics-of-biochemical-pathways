@@ -86,6 +86,37 @@ def test_task_template_fills_every_placeholder(generator, monkeypatch):
     assert calls[0]["timeout"] == engine.KIRO_TIMEOUT_SECS
 
 
+def test_task_tells_kiro_to_run_until_species_settle(generator, monkeypatch):
+    calls = []
+    monkeypatch.setattr(engine.subprocess, "run", fake_kiro(calls=calls))
+    generator._write_copasi_code("MODEL1204280001", "Knock_out_analysis")
+    task = (calls[0]["cwd"] / "TASK.md").read_text()
+
+    assert "Running Until It Settles" in task
+    # the standard line the report session and the critic key on
+    assert "Settling check: <species> settled=<yes|no> change_over_last_10pct=<number>" in task
+    # the example's duration must not be copied
+    assert "Do not copy the duration" in task
+    assert "double the duration and run again" in task
+    # the critique checklist and the notes ask about it too
+    assert "`Settling check` lines show every reported" in task
+    assert "whether every reported species had settled" in task
+    # the template still formats: the f-string example survived .format()
+    assert 'f"{uuid4()}.png"' in task
+
+
+def test_report_task_and_critic_use_the_settling_check_lines(generator, monkeypatch):
+    template = (REPO / "task-templates" / "write-report.md").read_text()
+    assert "do not describe those values as steady-state values" in template
+    assert "matches the\n     `Settling check` lines" in template
+
+    prompt = engine.load_prompt(
+        "generate_summary_critique_opening", question="q", analysis="a",
+        code="c", stdout="s", link_check="l", report_md="r")
+    assert "`Settling check` lines" in prompt
+    assert "settled=no" in prompt
+
+
 def test_single_kiro_call_returns_code_and_notes(generator, monkeypatch):
     calls = []
     monkeypatch.setattr(engine.subprocess, "run", fake_kiro(calls=calls))
